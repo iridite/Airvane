@@ -185,7 +185,7 @@ struct LogsTabView: TranslatingView {
         let level = self.normalizedLogLevel(log.level)
         let sourceInfo = self.logSourcePresentation(log.source)
         let levelInfo = self.logLevelPresentation(level)
-        let parsed = self.parseLogMessage(log.message)
+        let parsed = self.cachedParsedLogMessage(for: log)
         let tone = levelInfo.color
         let symbol = levelInfo.symbol
 
@@ -313,57 +313,21 @@ struct LogsTabView: TranslatingView {
         }
     }
 
-    func parseLogMessage(_ raw: String)
+    func cachedParsedLogMessage(for log: AppErrorLogEntry)
     -> (protocolTag: String?, protocolColor: Color, mainText: String, detailText: String?) {
-        var message = raw.trimmed
-        if message.isEmpty {
-            return (nil, nativeSecondaryLabel, self.tr("ui.common.na"), nil)
+        let cached = CachedLogMessageParser.parse(id: log.id, raw: log.message)
+        let mainText = cached.mainText.isEmpty ? self.tr("ui.common.na") : cached.mainText
+        let protocolColor: Color = switch cached.protocolKind {
+        case .udp:
+            self.nativeWarning.opacity(T.Opacity.solid)
+        case .dns:
+            self.nativePositive.opacity(T.Opacity.solid)
+        case .http, .defaultAccent:
+            self.nativeAccent.opacity(T.Opacity.solid)
+        case .none:
+            self.nativeSecondaryLabel
         }
-
-        if let extracted = firstRegexCapture(in: message, regex: CachedLogRegex.msgField), !extracted.isEmpty {
-            message = extracted
-        }
-
-        var detailText: String?
-        if let trailingBracket = firstRegexCapture(in: message, regex: CachedLogRegex.trailingBracket) {
-            detailText = trailingBracket
-            message = message.replacingOccurrences(of: trailingBracket, with: "").trimmed
-        }
-
-        var protocolTag: String?
-        var protocolColor = nativeAccent.opacity(T.Opacity.solid)
-        if let tag = firstRegexCapture(in: message, regex: CachedLogRegex.protocolTag) {
-            protocolTag = tag
-            message = message.replacingOccurrences(of: tag, with: "").trimmed
-
-            let upper = tag.uppercased()
-            if upper.contains("UDP") {
-                protocolColor = nativeWarning.opacity(T.Opacity.solid)
-            }
-            if upper.contains("DNS") {
-                protocolColor = nativePositive.opacity(T.Opacity.solid)
-            }
-            if upper.contains("HTTP") {
-                protocolColor = nativeAccent.opacity(T.Opacity.solid)
-            }
-        }
-
-        if message.isEmpty {
-            message = raw.trimmed
-        }
-        return (protocolTag, protocolColor, message, detailText)
-    }
-
-    func firstRegexCapture(in text: String, regex: NSRegularExpression?) -> String? {
-        guard let regex else { return nil }
-        let nsText = text as NSString
-        let range = NSRange(location: 0, length: nsText.length)
-        guard let match = regex.firstMatch(in: text, options: [], range: range), match.numberOfRanges > 1 else {
-            return nil
-        }
-        let captureRange = match.range(at: 1)
-        guard captureRange.location != NSNotFound else { return nil }
-        return nsText.substring(with: captureRange)
+        return (cached.protocolTag, protocolColor, mainText, cached.detailText)
     }
 
     func logSearchTextContent(for log: AppErrorLogEntry) -> String {
@@ -379,4 +343,88 @@ private enum CachedLogRegex {
     static let msgField = try? NSRegularExpression(pattern: #"msg="([^"]+)""#, options: [])
     static let trailingBracket = try? NSRegularExpression(pattern: #"(?:\s|^)(\[[^\[\]]+\])\s*$"#, options: [])
     static let protocolTag = try? NSRegularExpression(pattern: #"(\[(?:TCP|UDP|DNS|HTTP|HTTPS)\])"#, options: [])
+}
+
+@MainActor
+private enum CachedLogMessageParser {
+    enum ProtocolKind {
+        case none
+        case udp
+        case dns
+        case http
+        case defaultAccent
+    }
+
+    struct Entry {
+        let protocolTag: String?
+        let protocolKind: ProtocolKind
+        let mainText: String
+        let detailText: String?
+    }
+
+    private static var cache: [UUID: Entry] = [:]
+    private static let cacheLimit = 512
+
+    static func parse(id: UUID, raw: String) -> Entry {
+        if let cached = self.cache[id] {
+            return cached
+        }
+
+        let entry = self.compute(raw)
+        if self.cache.count >= self.cacheLimit {
+            self.cache.removeAll(keepingCapacity: true)
+        }
+        self.cache[id] = entry
+        return entry
+    }
+
+    private static func compute(_ raw: String) -> Entry {
+        var message = raw.trimmed
+        if message.isEmpty {
+            return Entry(protocolTag: nil, protocolKind: .none, mainText: "", detailText: nil)
+        }
+
+        if let extracted = self.firstRegexCapture(in: message, regex: CachedLogRegex.msgField), !extracted.isEmpty {
+            message = extracted
+        }
+
+        var detailText: String?
+        if let trailingBracket = self.firstRegexCapture(in: message, regex: CachedLogRegex.trailingBracket) {
+            detailText = trailingBracket
+            message = message.replacingOccurrences(of: trailingBracket, with: "").trimmed
+        }
+
+        var protocolTag: String?
+        var protocolKind: ProtocolKind = .defaultAccent
+        if let tag = self.firstRegexCapture(in: message, regex: CachedLogRegex.protocolTag) {
+            protocolTag = tag
+            message = message.replacingOccurrences(of: tag, with: "").trimmed
+
+            let upper = tag.uppercased()
+            if upper.contains("UDP") {
+                protocolKind = .udp
+            } else if upper.contains("DNS") {
+                protocolKind = .dns
+            } else if upper.contains("HTTP") {
+                protocolKind = .http
+            }
+        }
+
+        if message.isEmpty {
+            message = raw.trimmed
+        }
+        return Entry(protocolTag: protocolTag, protocolKind: protocolKind, mainText: message, detailText: detailText)
+    }
+
+    private static func firstRegexCapture(in text: String, regex: NSRegularExpression?) -> String? {
+        guard let regex else { return nil }
+        let nsText = text as NSString
+        let range = NSRange(location: 0, length: nsText.length)
+        guard let match = regex.firstMatch(in: text, options: [], range: range), match.numberOfRanges > 1 else {
+            return nil
+        }
+        let captureRange = match.range(at: 1)
+        guard captureRange.location != NSNotFound else { return nil }
+        return nsText.substring(with: captureRange)
+    }
 }

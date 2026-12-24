@@ -113,11 +113,6 @@ struct AttachedPopoverMenu<Label: View, Content: View>: View {
                     stroke: self.nativeSeparator.opacity(0.46),
                     lineWidth: T.stroke)
             }
-            .shadow(
-                color: self.nativeShadow.opacity(T.Shadow.standard.opacity),
-                radius: T.Shadow.standard.radius,
-                x: T.Shadow.standard.x,
-                y: T.Shadow.standard.y)
         }
     }
 

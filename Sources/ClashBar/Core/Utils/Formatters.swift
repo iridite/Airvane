@@ -34,6 +34,7 @@ private final class TimestampCacheBox: @unchecked Sendable {
 
 enum ValueFormatter {
     private static let timestampCache = TimestampCacheBox()
+    private static let formatterLock = NSLock()
 
     private static let timestampFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -128,9 +129,17 @@ enum ValueFormatter {
             return cached
         }
 
-        let formatted = self.timestampFormatter.string(from: date)
+        let formatted = self.formatterLock.withLock {
+            self.timestampFormatter.string(from: date)
+        }
         self.timestampCache.store(formatted, for: second)
         return formatted
+    }
+
+    static func timeOnly(timestamp: TimeInterval?) -> String {
+        guard let timestamp else { return "--" }
+        let full = self.dateTime(Date(timeIntervalSince1970: timestamp))
+        return full.split(separator: " ").last.map(String.init) ?? full
     }
 
     static func relativeTime(from input: String?, language: AppLanguage, now: Date = Date()) -> String {
@@ -200,10 +209,12 @@ enum ValueFormatter {
     }
 
     static func parseISO8601Date(_ input: String) -> Date? {
-        if let date = self.iso8601FractionalFormatter.date(from: input) {
-            return date
+        self.formatterLock.withLock {
+            if let date = self.iso8601FractionalFormatter.date(from: input) {
+                return date
+            }
+            return self.iso8601BasicFormatter.date(from: input)
         }
-        return self.iso8601BasicFormatter.date(from: input)
     }
 
     static func remoteConfigMenuStatusLine(
@@ -228,17 +239,13 @@ enum ValueFormatter {
 
         if let last = lastUpdateAt {
             let calendar = Calendar.current
-            if calendar.isDate(last, inSameDayAs: now) {
-                parts.append(L10n.t(
-                    "fmt.remote_config.last_update",
-                    language: language,
-                    self.shortTimeFormatter.string(from: last)))
-            } else {
-                parts.append(L10n.t(
-                    "fmt.remote_config.last_update",
-                    language: language,
-                    self.shortDateTimeFormatter.string(from: last)))
+            let formatted = self.formatterLock.withLock {
+                if calendar.isDate(last, inSameDayAs: now) {
+                    return self.shortTimeFormatter.string(from: last)
+                }
+                return self.shortDateTimeFormatter.string(from: last)
             }
+            parts.append(L10n.t("fmt.remote_config.last_update", language: language, formatted))
         }
 
         return parts.isEmpty ? nil : parts.joined(separator: " · ")

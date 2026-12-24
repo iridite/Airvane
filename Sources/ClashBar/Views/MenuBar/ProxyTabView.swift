@@ -51,10 +51,29 @@ struct ProxyTabView: TranslatingView {
 
     var body: some View {
         self.proxyTabBody
+            .onAppear {
+                self.syncFilteredProxyGroups()
+            }
+            .onChange(of: self.proxyStore.proxyGroups) { _ in
+                self.syncFilteredProxyGroups()
+            }
+            .onChange(of: self.hideHiddenProxyGroups) { _ in
+                self.syncFilteredProxyGroups()
+            }
+            .onChange(of: self.appViewModel.currentMode) { _ in
+                self.syncFilteredProxyGroups()
+            }
             .onDisappear {
                 self.proxyCommandCopyResetTask?.cancel()
                 self.proxyCommandCopyResetTask = nil
             }
+    }
+
+    private func syncFilteredProxyGroups() {
+        self.rootViewModel.updateFilteredProxyGroups(
+            from: self.proxyStore.proxyGroups,
+            hideHiddenGroups: self.hideHiddenProxyGroups,
+            currentMode: self.appViewModel.currentMode)
     }
 
     func handleCopyProxyCommand(_ target: ProxyCommandCopyTarget, action: () -> Void) {

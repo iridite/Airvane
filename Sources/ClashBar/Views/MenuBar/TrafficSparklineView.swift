@@ -8,72 +8,79 @@ struct TrafficSparklineView: View {
     let downValues: [Int64]
 
     var body: some View {
-        GeometryReader { geo in
-            let maxY = max(1.0, Double(max(self.downValues.max() ?? 0, self.upValues.max() ?? 0)))
-            let axisY = floor(geo.size.height * 0.5)
+        let separatorColor = self.nativeSeparator.opacity(0.55)
+        let accentColor = self.nativeAccent
+        let positiveColor = self.nativePositive
+        let up = self.upValues
+        let down = self.downValues
+
+        Canvas { context, size in
+            guard size.width > 0, size.height > 0 else { return }
+
+            let maxY = max(1.0, Double(max(down.max() ?? 0, up.max() ?? 0)))
+            let axisY = floor(size.height * 0.5)
             let upperSpan = max(1, axisY - 2)
-            let lowerSpan = max(1, geo.size.height - axisY - 2)
+            let lowerSpan = max(1, size.height - axisY - 2)
             let maxPoints = 60
+
             let upContext = SparklinePathContext(
-                width: geo.size.width,
+                width: size.width,
                 axisY: axisY,
                 span: upperSpan,
                 maxY: maxY,
                 direction: .up,
                 maxPoints: maxPoints)
             let downContext = SparklinePathContext(
-                width: geo.size.width,
+                width: size.width,
                 axisY: axisY,
                 span: lowerSpan,
                 maxY: maxY,
                 direction: .down,
                 maxPoints: maxPoints)
 
-            ZStack {
-                self.axisPath(width: geo.size.width, axisY: axisY)
-                    .stroke(
-                        self.nativeSeparator.opacity(0.55),
-                        style: StrokeStyle(lineWidth: T.stroke, lineCap: .round))
+            context.stroke(
+                Self.axisPath(width: size.width, axisY: axisY),
+                with: .color(separatorColor),
+                style: StrokeStyle(lineWidth: T.stroke, lineCap: .round))
 
-                self.lineAreaPath(for: self.upValues, context: upContext)
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                self.nativeAccent.opacity(0.30),
-                                self.nativeAccent.opacity(0.02),
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom))
+            if !up.isEmpty {
+                let upArea = Self.lineAreaPath(for: up, context: upContext)
+                context.fill(
+                    upArea,
+                    with: .linearGradient(
+                        Gradient(colors: [accentColor.opacity(0.30), accentColor.opacity(0.02)]),
+                        startPoint: CGPoint(x: 0, y: 0),
+                        endPoint: CGPoint(x: 0, y: axisY)))
 
-                self.lineAreaPath(for: self.downValues, context: downContext)
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                self.nativePositive.opacity(0.32),
-                                self.nativePositive.opacity(0.0),
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom))
+                context.stroke(
+                    Self.linePath(for: up, context: upContext),
+                    with: .color(accentColor.opacity(0.9)),
+                    style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round))
+            }
 
-                self.linePath(for: self.upValues, context: upContext)
-                    .stroke(
-                        self.nativeAccent.opacity(0.9),
-                        style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round))
+            if !down.isEmpty {
+                let downArea = Self.lineAreaPath(for: down, context: downContext)
+                context.fill(
+                    downArea,
+                    with: .linearGradient(
+                        Gradient(colors: [positiveColor.opacity(0.32), positiveColor.opacity(0.0)]),
+                        startPoint: CGPoint(x: 0, y: axisY),
+                        endPoint: CGPoint(x: 0, y: size.height)))
 
-                self.linePath(for: self.downValues, context: downContext)
-                    .stroke(
-                        self.nativePositive.opacity(0.9),
-                        style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round))
+                context.stroke(
+                    Self.linePath(for: down, context: downContext),
+                    with: .color(positiveColor.opacity(0.9)),
+                    style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round))
             }
         }
     }
 
-    private func linePath(for values: [Int64], context: SparklinePathContext) -> Path {
+    private static func linePath(for values: [Int64], context: SparklinePathContext) -> Path {
         var path = Path()
         guard !values.isEmpty else { return path }
 
         for index in 0..<values.count {
-            let p = self.point(at: index, in: values, context: context)
+            let p = Self.point(at: index, in: values, context: context)
             if index == 0 {
                 path.move(to: p)
             } else {
@@ -83,12 +90,12 @@ struct TrafficSparklineView: View {
         return path
     }
 
-    private func lineAreaPath(for values: [Int64], context: SparklinePathContext) -> Path {
-        var path = self.linePath(for: values, context: context)
+    private static func lineAreaPath(for values: [Int64], context: SparklinePathContext) -> Path {
+        var path = Self.linePath(for: values, context: context)
         guard !values.isEmpty else { return path }
 
-        let firstPointX = self.point(at: 0, in: values, context: context).x
-        let lastPointX = self.point(at: values.count - 1, in: values, context: context).x
+        let firstPointX = Self.point(at: 0, in: values, context: context).x
+        let lastPointX = Self.point(at: values.count - 1, in: values, context: context).x
 
         path.addLine(to: CGPoint(x: lastPointX, y: context.axisY))
         path.addLine(to: CGPoint(x: firstPointX, y: context.axisY))
@@ -96,11 +103,11 @@ struct TrafficSparklineView: View {
         return path
     }
 
-    private func point(at index: Int, in values: [Int64], context: SparklinePathContext) -> CGPoint {
+    private static func point(at index: Int, in values: [Int64], context: SparklinePathContext) -> CGPoint {
         let clampedIndex = min(max(index, 0), values.count - 1)
         let offsetFromRight = values.count - 1 - clampedIndex
         let x = context.width - (CGFloat(offsetFromRight) / CGFloat(max(context.maxPoints - 1, 1)) * context.width)
-        let y = self.yPosition(
+        let y = Self.yPosition(
             values[clampedIndex],
             axisY: context.axisY,
             span: context.span,
@@ -109,14 +116,14 @@ struct TrafficSparklineView: View {
         return CGPoint(x: x, y: y)
     }
 
-    private func axisPath(width: CGFloat, axisY: CGFloat) -> Path {
+    private static func axisPath(width: CGFloat, axisY: CGFloat) -> Path {
         var path = Path()
         path.move(to: CGPoint(x: 0, y: axisY))
         path.addLine(to: CGPoint(x: width, y: axisY))
         return path
     }
 
-    private func yPosition(
+    private static func yPosition(
         _ value: Int64,
         axisY: CGFloat,
         span: CGFloat,

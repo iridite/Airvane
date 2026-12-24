@@ -56,8 +56,6 @@ enum LogLevelFilter: Hashable, CaseIterable {
 
 struct MenuBarRootView: TranslatingView {
     @EnvironmentObject var appViewModel: AppViewModel
-    @EnvironmentObject var proxyStore: ProxyStore
-    @EnvironmentObject var remoteMachineStore: RemoteMachineStore
     @EnvironmentObject var popoverLayoutModel: PopoverLayoutModel
     @Environment(\.colorScheme) var colorScheme
     @Environment(\.accessibilityReduceMotion) var reduceMotion
@@ -72,9 +70,6 @@ struct MenuBarRootView: TranslatingView {
     @State var modeAndTabSectionHeight: CGFloat = 0
     @State var footerBarHeight: CGFloat = 0
     @State var currentTabContentHeight: CGFloat = 0
-    @AppStorage("clashbar.proxy.group.hide_hidden") var hideHiddenProxyGroups: Bool = true
-    @AppStorage("clashbar.proxy.group.sort_nodes_by_latency") var sortGroupNodesByLatency: Bool =
-        false
 
     var contentWidth: CGFloat {
         T.panelWidth - (T.space8 * 2)
@@ -168,34 +163,12 @@ struct MenuBarRootView: TranslatingView {
             .onChange(of: self.popoverLayoutModel.maxPanelHeight) { _ in
                 publishPreferredPanelHeight()
             }
-            .onChange(of: self.proxyStore.proxyGroups) { newGroups in
-                self.rootViewModel.updateFilteredProxyGroups(
-                    from: newGroups,
-                    hideHiddenGroups: self.hideHiddenProxyGroups,
-                    currentMode: self.appViewModel.currentMode)
-            }
-            .onChange(of: self.hideHiddenProxyGroups) { newValue in
-                self.rootViewModel.updateFilteredProxyGroups(
-                    from: self.proxyStore.proxyGroups,
-                    hideHiddenGroups: newValue,
-                    currentMode: self.appViewModel.currentMode)
-            }
-            .onChange(of: self.appViewModel.currentMode) { newMode in
-                self.rootViewModel.updateFilteredProxyGroups(
-                    from: self.proxyStore.proxyGroups,
-                    hideHiddenGroups: self.hideHiddenProxyGroups,
-                    currentMode: newMode)
-            }
     }
 
     private func syncOnAppearOrReopen() {
         self.setCurrentTabWithoutAnimation(self.appViewModel.activeMenuTab)
         self.appViewModel.setActiveMenuTab(self.rootViewModel.currentTab)
         self.refreshDerivedData(for: self.rootViewModel.currentTab)
-        self.rootViewModel.updateFilteredProxyGroups(
-            from: self.proxyStore.proxyGroups,
-            hideHiddenGroups: self.hideHiddenProxyGroups,
-            currentMode: self.appViewModel.currentMode)
         publishPreferredPanelHeight()
     }
 
@@ -248,12 +221,6 @@ struct MenuBarRootView: TranslatingView {
             cornerRadius: T.panelCornerRadius,
             fallbackStyle: .material(.regularMaterial),
             stroke: nativeSeparator)
-            .shadow(
-                color: self.nativeShadow.opacity(
-                    T.Shadow.standard.opacity),
-                radius: T.Shadow.standard.radius,
-                x: T.Shadow.standard.x,
-                y: T.Shadow.standard.y)
     }
 
     func refreshDerivedData(for tab: RootTab) {

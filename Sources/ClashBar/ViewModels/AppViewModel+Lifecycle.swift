@@ -25,6 +25,9 @@ extension AppViewModel {
         }
         coreActionState = .starting
         defer { coreActionState = .idle }
+        // startCore applies its own start-overlay; drop any redundant launch overlay so
+        // startup does not send two identical PATCH /configs back-to-back.
+        pendingAppLaunchOverlaySettings = nil
         var settingsOverlay = currentEditableSettingsSnapshot()
         settingsOverlay = self.overlayApplyingPendingCoreFeatureRecovery(settingsOverlay)
         preserveLocalSettingsOnNextSync = true

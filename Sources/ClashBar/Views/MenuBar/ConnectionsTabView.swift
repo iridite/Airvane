@@ -142,7 +142,9 @@ struct ConnectionsTabView: TranslatingView {
             ?? conn.metadata?.destinationIP.trimmedNonEmpty
             ?? self.tr("ui.common.na")
         let networkType = conn.metadata?.network.trimmedNonEmpty?.uppercased() ?? "--"
-        let timeText = self.connectionTimeOnly(conn.start)
+        let timeText = conn.startTimestamp != nil
+            ? ValueFormatter.timeOnly(timestamp: conn.startTimestamp)
+            : self.connectionTimeOnly(conn.start)
         let upText = ValueFormatter.bytesCompactNoSpace(conn.upload ?? 0)
         let downText = ValueFormatter.bytesCompactNoSpace(conn.download ?? 0)
         let parsedRule = self.parseConnectionRule(conn.rule)

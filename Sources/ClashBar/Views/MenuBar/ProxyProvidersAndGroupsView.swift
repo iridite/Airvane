@@ -177,62 +177,60 @@ extension ProxyTabView {
         let hasLeadingIcon = iconURL != nil
         let rowHorizontalPadding = T.space4
         let rowVerticalPadding: CGFloat = T.space1
+        let columns = self.proxyGroupMainColumnWidths(
+            totalWidth: T.panelWidth - (T.space8 * 2) - (rowHorizontalPadding * 2),
+            hasLeadingIcon: hasLeadingIcon)
 
         return AttachedPopoverMenu(maxHeight: T.proxyGroupPopoverMaxHeight) { isHovered in
-            GeometryReader { geo in
-                let columns = self.proxyGroupMainColumnWidths(
-                    totalWidth: geo.size.width,
-                    hasLeadingIcon: hasLeadingIcon)
-                HStack(spacing: T.space1) {
-                    if let iconURL {
-                        self.proxyGroupLeadingIcon(iconURL)
-                    }
-
-                    Text(group.name)
-                        .font(.app(size: T.FontSize.body, weight: .semibold))
-                        .foregroundStyle(nativePrimaryLabel)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .minimumScaleFactor(T.minimumScale)
-                        .frame(width: columns.name, alignment: .leading)
-
-                    Text(currentNode)
-                        .font(.app(size: T.FontSize.caption, weight: .medium))
-                        .foregroundStyle(nativeSecondaryLabel)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .minimumScaleFactor(T.minimumScale)
-                        .padding(.horizontal, T.space4)
-                        .padding(.vertical, T.space1)
-                        .background(nativeBadgeCapsule())
-                        .frame(width: columns.current, alignment: .leading)
-
-                    Group {
-                        if delayValue != nil {
-                            delayBadge(
-                                samples: delaySamples,
-                                fallbackText: delayText,
-                                showsHistory: showLatencyHistory)
-                        } else {
-                            Text(delayText)
-                                .font(.app(size: T.FontSize.caption, weight: .regular))
-                                .foregroundStyle(latencyColor(delayValue))
-                                .lineLimit(1)
-                                .minimumScaleFactor(T.minimumScale)
-                        }
-                    }
-                    .frame(width: columns.delay, alignment: .trailing)
-
-                    self.providerActionButton(
-                        .healthcheck,
-                        isLoading: proxyStore.groupLatencyLoading.contains(group.name))
-                    {
-                        await appViewModel.refreshGroupLatency(group)
-                    }
-                    .frame(width: 18, alignment: .center)
+            HStack(spacing: T.space1) {
+                if let iconURL {
+                    self.proxyGroupLeadingIcon(iconURL)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+
+                Text(group.name)
+                    .font(AppFont.bodySemibold)
+                    .foregroundStyle(nativePrimaryLabel)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .minimumScaleFactor(T.minimumScale)
+                    .frame(width: columns.name, alignment: .leading)
+
+                Text(currentNode)
+                    .font(AppFont.captionMedium)
+                    .foregroundStyle(nativeSecondaryLabel)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .minimumScaleFactor(T.minimumScale)
+                    .padding(.horizontal, T.space4)
+                    .padding(.vertical, T.space1)
+                    .background(nativeBadgeCapsule())
+                    .frame(width: columns.current, alignment: .leading)
+
+                Group {
+                    if delayValue != nil {
+                        delayBadge(
+                            samples: delaySamples,
+                            fallbackText: delayText,
+                            showsHistory: showLatencyHistory)
+                    } else {
+                        Text(delayText)
+                            .font(AppFont.caption)
+                            .foregroundStyle(latencyColor(delayValue))
+                            .lineLimit(1)
+                            .minimumScaleFactor(T.minimumScale)
+                    }
+                }
+                .frame(width: columns.delay, alignment: .trailing)
+
+                self.providerActionButton(
+                    .healthcheck,
+                    isLoading: proxyStore.groupLatencyLoading.contains(group.name))
+                {
+                    await appViewModel.refreshGroupLatency(group)
+                }
+                .frame(width: 18, alignment: .center)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: T.compactRowHeight)
             .padding(.horizontal, rowHorizontalPadding)
             .padding(.vertical, rowVerticalPadding)

@@ -228,6 +228,7 @@ final class StatusItemController: NSObject {
     private var popoverHostingController: NSHostingController<StatusItemPopoverRootView>?
     private var bannerHostingController: NSHostingController<StatusItemBannerRootView>?
     private var panelStabilizationTask: Task<Void, Never>?
+    private var panelPrewarmTask: Task<Void, Never>?
     private var bannerDismissTask: Task<Void, Never>?
 
     private let iconOnlyRefreshInterval: TimeInterval = 0.12
@@ -272,6 +273,7 @@ final class StatusItemController: NSObject {
         self.observeScreenParameterChanges()
         self.refreshPopoverMaximumHeight()
         self.refreshDisplayNow()
+        self.scheduleInitialPanelPrewarm()
     }
 
     func shutdown() {
@@ -280,6 +282,8 @@ final class StatusItemController: NSObject {
         self.pendingRenderKey = nil
         self.panelStabilizationTask?.cancel()
         self.panelStabilizationTask = nil
+        self.panelPrewarmTask?.cancel()
+        self.panelPrewarmTask = nil
         self.bannerDismissTask?.cancel()
         self.bannerDismissTask = nil
         self.changeCancellable?.cancel()
@@ -317,6 +321,8 @@ final class StatusItemController: NSObject {
     }
 
     private func openPopover(relativeTo button: NSStatusBarButton) {
+        self.panelPrewarmTask?.cancel()
+        self.panelPrewarmTask = nil
         self.ensurePopoverContent()
         self.refreshPopoverMaximumHeight()
         self.popoverLayoutModel.seedPanelHeight(for: self.appViewModel.activeMenuTab)
@@ -373,6 +379,26 @@ final class StatusItemController: NSObject {
         self.bannerPanel.collectionBehavior = [.transient, .moveToActiveSpace, .ignoresCycle]
         self.bannerPanel.alphaValue = 0
         self.bannerPanel.contentViewController = nil
+    }
+
+    private func scheduleInitialPanelPrewarm() {
+        self.panelPrewarmTask?.cancel()
+        self.panelPrewarmTask = Task { @MainActor [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: 1_500_000_000)
+            } catch {
+                return
+            }
+            guard let self, !self.panel.isVisible, self.popoverHostingController == nil else { return }
+            self.ensurePopoverContent()
+            self.popoverLayoutModel.seedPanelHeight(for: self.appViewModel.activeMenuTab)
+            let prewarmSize = NSSize(
+                width: Self.popoverContentWidth,
+                height: self.popoverLayoutModel.resolvedPanelHeight)
+            self.panel.setContentSize(prewarmSize)
+            self.popoverHostingController?.view.frame = NSRect(origin: .zero, size: prewarmSize)
+            self.popoverHostingController?.view.layoutSubtreeIfNeeded()
+        }
     }
 
     private func ensurePopoverContent() {
