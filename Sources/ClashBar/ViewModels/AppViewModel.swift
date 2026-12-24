@@ -186,6 +186,8 @@ final class AppViewModel: ObservableObject {
     @Published var coreActionState: CoreActionState = .idle
     @Published var coreUpgradeState: CoreUpgradeState = .idle
     @Published var geoUpdateState: GeoUpdateState = .idle
+    @Published var isExitRegionCheckInFlight: Bool = false
+    @Published var exitRegionReport: ExitRegionCheckReport?
     var providerRefreshStatus: ProviderRefreshStatus {
         get { self.proxyStore.providerRefreshStatus }
         set { self.proxyStore.providerRefreshStatus = newValue }
@@ -381,6 +383,8 @@ final class AppViewModel: ObservableObject {
     var configDirectoryMonitor: ConfigDirectoryMonitor?
     var trafficDecodeTask: Task<Void, Never>?
     var trafficWatchdogTask: Task<Void, Never>?
+    var failoverWatcherTask: Task<Void, Never>?
+    var lastObservedGroupNow: [String: String] = [:]
     var systemWakeObserver: (any NSObjectProtocol)?
     var lastTrafficStreamWatchdogLogAt: Date?
     var mihomoLogFlushTask: Task<Void, Never>?
@@ -409,6 +413,7 @@ final class AppViewModel: ObservableObject {
     @AppStorage("clashbar.statusbar.display.mode") private var statusBarDisplayModeRaw: String = StatusBarDisplayMode
         .iconOnly.rawValue
     @AppStorage("clashbar.proxy.node.hide_unavailable") var hideUnavailableProxyNodes: Bool = false
+    @AppStorage("clashbar.proxy.auto_close_connections") var autoCloseConnectionsOnSwitch: Bool = true
     let selectedConfigKey = "clashbar.config.selected.filename"
     let legacySelectedConfigKey = "clashbar.config.selected"
     let remoteConfigSourcesKey = "clashbar.config.remote.sources.v1"
@@ -430,18 +435,19 @@ final class AppViewModel: ObservableObject {
     let mihomoLogFlushIntervalNanoseconds: UInt64 = 150_000_000
     let foregroundMediumFrequencyIntervalNanoseconds: UInt64 = 4_000_000_000
     let backgroundMediumFrequencyIntervalNanoseconds: UInt64 = 12_000_000_000
-    let foregroundLowFrequencyPrimaryTabsIntervalNanoseconds: UInt64 = 20_000_000_000
+    let foregroundLowFrequencyPrimaryTabsIntervalNanoseconds: UInt64 = 5_000_000_000
     let foregroundLowFrequencyOtherTabsIntervalNanoseconds: UInt64 = 45_000_000_000
     let backgroundLowFrequencyIntervalNanoseconds: UInt64 = 120_000_000_000
+    let failoverWatchIntervalNanoseconds: UInt64 = 10_000_000_000
     let trafficPublishIntervalNanoseconds: UInt64 = 500_000_000
     let trafficWatchdogIntervalNanoseconds: UInt64 = 5_000_000_000
     let trafficStreamStalenessInterval: TimeInterval = 15
     let trafficWatchdogLogThrottleInterval: TimeInterval = 600
 
     let defaultHealthcheckURL = "https://www.gstatic.com/generate_204"
-    let defaultHealthcheckTimeoutMilliseconds = 5000
+    let defaultHealthcheckTimeoutMilliseconds = 3000
     var mediumFrequencyIntervalNanoseconds: UInt64 = 4_000_000_000
-    var lowFrequencyIntervalNanoseconds: UInt64 = 20_000_000_000
+    var lowFrequencyIntervalNanoseconds: UInt64 = 5_000_000_000
     var currentConnectionsStreamIntervalMilliseconds: Int?
     var currentLogsStreamLevel: String?
     var clashbarLogFileURL: URL?

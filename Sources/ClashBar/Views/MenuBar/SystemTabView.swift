@@ -380,6 +380,11 @@ struct SystemTabView: TranslatingView {
                         symbol: item.symbol,
                         isOn: item.isOn)
                 }
+                self.settingsToggleRow(
+                    self.tr("ui.settings.auto_close_connections"),
+                    symbol: "arrow.triangle.2.circlepath",
+                    isOn: self.$appViewModel.autoCloseConnectionsOnSwitch)
+                    .help(self.tr("ui.settings.auto_close_connections.help"))
                 self.settingsSelectionRow(.init(
                     title: self.tr("ui.settings.menu_bar_style"),
                     symbol: "menubar.rectangle",
@@ -587,6 +592,49 @@ struct SystemTabView: TranslatingView {
                         }
                         .appBorderedButtonStyle()
                         .controlSize(.small)
+                    }
+
+                    Button {
+                        Task { await self.appViewModel.runExitRegionCheck() }
+                    } label: {
+                        HStack(spacing: T.space4) {
+                            if self.appViewModel.isExitRegionCheckInFlight {
+                                ProgressView()
+                                    .controlSize(.mini)
+                                    .frame(width: 14, height: 14)
+                            } else {
+                                Image(systemName: "globe.badge.chevron.backward")
+                            }
+                            Text(self.tr("ui.action.check_exit_region"))
+                        }
+                        .frame(maxWidth: .infinity, alignment: .center)
+                    }
+                    .appBorderedButtonStyle()
+                    .controlSize(.small)
+                    .disabled(!self.appViewModel.isRuntimeRunning || self.appViewModel.isExitRegionCheckInFlight)
+
+                    if let report = self.appViewModel.exitRegionReport {
+                        VStack(alignment: .leading, spacing: T.space2) {
+                            Text(report.primaryLine)
+                                .font(.app(size: T.FontSize.caption, weight: .medium))
+                                .foregroundStyle(nativePrimaryLabel)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                            Text(report.aiStatusLine)
+                                .font(.app(size: T.FontSize.caption, weight: .semibold))
+                                .foregroundStyle(
+                                    report.hasRegionRestriction
+                                        ? nativeCritical.opacity(T.Opacity.solid)
+                                        : nativePositive.opacity(T.Opacity.solid))
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, T.space6)
+                        .padding(.vertical, T.space4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background {
+                            RoundedRectangle(cornerRadius: T.cornerRadius, style: .continuous)
+                                .fill(nativeControlFill)
+                        }
                     }
                 }
                 .menuRowPadding(vertical: T.space4)

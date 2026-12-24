@@ -22,6 +22,9 @@ HELPER_PLIST_SOURCE="$ROOT/Sources/ProxyHelper/LaunchDaemons/${HELPER_LABEL}.pli
 cd "$ROOT"
 
 BUILD_ARGS=(-c release)
+if ! xcrun --find actool >/dev/null 2>&1; then
+  BUILD_ARGS+=(--build-system native)
+fi
 if [ "$RELEASE_OPTIMIZE_FOR_SIZE" = "1" ]; then
   BUILD_ARGS+=(-Xswiftc -Osize)
 fi

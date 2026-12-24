@@ -17,6 +17,8 @@ extension AppViewModel {
         lowFrequencyTask?.cancel()
         trafficWatchdogTask?.cancel()
         trafficWatchdogTask = nil
+        failoverWatcherTask?.cancel()
+        failoverWatcherTask = nil
         for kind in StreamKind.allCases {
             cancelStream(kind)
         }
@@ -73,7 +75,26 @@ extension AppViewModel {
                 } catch {
                     return
                 }
-                await self?.enforceTrafficStreamFreshnessIfNeeded()
+                self?.enforceTrafficStreamFreshnessIfNeeded()
+            }
+        }
+    }
+
+    private func startFailoverWatcherIfNeeded() {
+        guard self.failoverWatcherTask == nil else { return }
+        let interval = self.failoverWatchIntervalNanoseconds
+        self.failoverWatcherTask = Task { [weak self] in
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(nanoseconds: interval)
+                } catch {
+                    return
+                }
+                guard let self, !self.isPanelPresented,
+                      self.autoCloseConnectionsOnSwitch,
+                      self.isRemoteTarget || self.processManager.isRunning
+                else { continue }
+                await self.refreshProxyGroups()
             }
         }
     }
@@ -207,6 +228,7 @@ extension AppViewModel {
         self.ensurePeriodicTasksForCurrentVisibility()
         self.applyStreamPolicy(policy)
         self.startTrafficStreamWatchdogIfNeeded()
+        self.startFailoverWatcherIfNeeded()
     }
 
     func refreshForActivatedTab(_ tab: RootTab, generation: Int? = nil) async {
@@ -322,6 +344,7 @@ extension AppViewModel {
 
     func clearProxyPresentation() {
         proxyGroups = []
+        lastObservedGroupNow = [:]
         proxyDelaySamples = [:]
         proxyNodeTypes = [:]
         groupLatencyLoading = []
@@ -499,11 +522,40 @@ extension AppViewModel {
             }
         }
 
+        var failoverSwitches: [(group: String, oldNow: String)] = []
+        var nextObservedNow: [String: String] = [:]
+        for group in groups {
+            guard let newNow = group.now?.trimmedNonEmpty else { continue }
+            nextObservedNow[group.name] = newNow
+            let loweredType = (group.type ?? "").lowercased()
+            let isAutoGroup = loweredType == "fallback" || loweredType == "urltest" || loweredType == "url-test"
+            if isAutoGroup,
+               let oldNow = self.lastObservedGroupNow[group.name],
+               !oldNow.isEmpty,
+               oldNow != newNow
+            {
+                failoverSwitches.append((group: group.name, oldNow: oldNow))
+            }
+        }
+        self.lastObservedGroupNow = nextObservedNow
+
         self.proxyGroups = groups
         self.proxyDelaySamples = Self.mergeProxyDelaySamples(
             api: delaySamples,
             previous: self.proxyDelaySamples)
         self.proxyNodeTypes = nodeTypes
+
+        if self.autoCloseConnectionsOnSwitch, !failoverSwitches.isEmpty, let client = try? self.clientOrThrow() {
+            Task { [weak self] in
+                guard let self else { return }
+                for item in failoverSwitches {
+                    await self.closeConnectionsMatchingGroup(
+                        item.group,
+                        previousNode: item.oldNow,
+                        client: client)
+                }
+            }
+        }
     }
 
     private static func mergeProxyDelaySamples(

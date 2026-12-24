@@ -14,8 +14,12 @@ extension AppViewModel {
         persistEditableSettingsSnapshot()
 
         do {
-            try await self.clientOrThrow()
+            let client = try self.clientOrThrow()
+            try await client
                 .requestNoResponse(.patchConfigs(body: ["mode": .string(target.rawValue)]))
+            if self.autoCloseConnectionsOnSwitch {
+                try? await client.requestNoResponse(.closeAllConnections)
+            }
         } catch {
             currentMode = previous
             persistEditableSettingsSnapshot()
@@ -125,10 +129,64 @@ extension AppViewModel {
     }
 
     func switchProxy(group: String, target: String) async {
+        let previousNow = self.proxyGroups.first { $0.name == group }?.now
         await runNoResponseAction(tr("log.action_name.switch_proxy", group, target)) {
-            try await self.clientOrThrow().requestNoResponse(.switchProxy(name: group, target: target))
+            let client = try self.clientOrThrow()
+            try await client.requestNoResponse(.switchProxy(name: group, target: target))
+            self.lastObservedGroupNow[group] = target
+            if self.autoCloseConnectionsOnSwitch, previousNow != target {
+                await self.closeConnectionsMatchingGroup(group, previousNode: nil, client: client)
+            }
             await self.refreshProxyGroups()
         }
+    }
+
+    func closeConnectionsMatchingGroup(
+        _ group: String,
+        previousNode: String?,
+        client: MihomoAPIService) async
+    {
+        guard let snapshot: ConnectionsSnapshot = try? await client.request(.connections(interval: nil)) else { return }
+        let matchedIDs = snapshot.connections.compactMap { conn -> String? in
+            guard let chains = conn.chains, !chains.isEmpty else { return nil }
+            // Never disrupt pure DIRECT/REJECT connections
+            if chains.count == 1,
+               chains[0].caseInsensitiveCompare("DIRECT") == .orderedSame
+               || chains[0].caseInsensitiveCompare("REJECT") == .orderedSame
+            {
+                return nil
+            }
+            guard chains.contains(group) else { return nil }
+            if let previousNode, !previousNode.isEmpty {
+                guard chains.contains(previousNode) else { return nil }
+            }
+            return conn.id
+        }
+        guard !matchedIDs.isEmpty else { return }
+
+        await withTaskGroup(of: Void.self) { requests in
+            for (index, id) in matchedIDs.enumerated() {
+                if index >= 6 { await requests.next() }
+                guard !Task.isCancelled else { break }
+                requests.addTask { try? await client.requestNoResponse(.closeConnection(id: id)) }
+            }
+        }
+        self.appendLog(
+            level: "info",
+            message: tr("log.proxy.auto_closed_connections", matchedIDs.count, group))
+    }
+
+    func runExitRegionCheck() async {
+        guard !self.isExitRegionCheckInFlight, self.isRuntimeRunning else { return }
+        self.isExitRegionCheckInFlight = true
+        defer { self.isExitRegionCheckInFlight = false }
+
+        let port = self.effectiveMixedPort()
+        let report = await ExitRegionCheckService.run(proxyHost: "127.0.0.1", proxyPort: port)
+        self.exitRegionReport = report
+        self.appendLog(
+            level: report.hasRegionRestriction ? "warning" : "info",
+            message: tr("log.diagnostics.exit_region", report.primaryLine, report.aiStatusLine))
     }
 
     func refreshGroupLatency(_ group: ProxyGroup) async {

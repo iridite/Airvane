@@ -417,3 +417,10 @@
 "app.config.delete.message" = "This will permanently delete the config file. If it is a remote subscription, the subscription metadata will also be removed.";
 "log.config.delete.success" = "Config deleted: %@";
 "log.config.delete.failed" = "Failed to delete config (%@): %@";
+
+// Auto-close connections & exit diagnostics
+"ui.settings.auto_close_connections" = "Auto-Close Old Connections";
+"ui.settings.auto_close_connections.help" = "Automatically close stale proxy connections on node switch, mode change, or automatic failover (preserves DIRECT connections)";
+"log.proxy.auto_closed_connections" = "Auto-closed %d stale proxy connections (%@)";
+"ui.action.check_exit_region" = "Check Exit IP & AI Region";
+"log.diagnostics.exit_region" = "Exit check: %@ | %@";

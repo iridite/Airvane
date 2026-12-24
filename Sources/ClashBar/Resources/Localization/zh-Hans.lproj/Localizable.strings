@@ -417,3 +417,10 @@
 "app.config.delete.message" = "此操作将永久删除配置文件。如果这是远程订阅，订阅元数据也会被一并删除。";
 "log.config.delete.success" = "已删除配置：%@";
 "log.config.delete.failed" = "删除配置失败（%@）：%@";
+
+// 切节点自动断连与出口诊断
+"ui.settings.auto_close_connections" = "切节点自动断旧连接";
+"ui.settings.auto_close_connections.help" = "手动切换节点、切换模式或后台故障转移时，自动断开旧代理节点上的长连接（不影响国内直连）";
+"log.proxy.auto_closed_connections" = "已自动断开 %d 条旧代理连接（%@）";
+"ui.action.check_exit_region" = "检测出口 IP / AI 地区";
+"log.diagnostics.exit_region" = "出口检测: %@ | %@";
