@@ -129,7 +129,7 @@ struct MenuBarRootView: TranslatingView {
                 width: T.panelWidth,
                 height: resolvedPanelHeight,
                 alignment: .topLeading)
-            .background(self.panelBackground)
+            .rootPanelSurface(cornerRadius: T.panelCornerRadius, stroke: nativeSeparator)
             .clipShape(
                 RoundedRectangle(
                     cornerRadius: T.panelCornerRadius, style: .continuous))
@@ -214,13 +214,6 @@ struct MenuBarRootView: TranslatingView {
         } else {
             content
         }
-    }
-
-    var panelBackground: some View {
-        AppMaterialSurface(
-            cornerRadius: T.panelCornerRadius,
-            fallbackStyle: .material(.regularMaterial),
-            stroke: nativeSeparator)
     }
 
     func refreshDerivedData(for tab: RootTab) {

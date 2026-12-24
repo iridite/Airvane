@@ -187,7 +187,7 @@ extension AppViewModel {
         if !panelPresented {
             return DataAcquisitionPolicy(
                 enableTrafficStream: trafficEnabled,
-                enableMemoryStream: false,
+                enableMemoryStream: self.memoryGuardEnabled,
                 enableConnectionsStream: false,
                 connectionsIntervalMilliseconds: nil,
                 enableLogsStream: false,
@@ -202,7 +202,7 @@ extension AppViewModel {
             self.foregroundLowFrequencyOtherTabsIntervalNanoseconds
         }
 
-        let memoryEnabled = activeTab == .proxy
+        let memoryEnabled = activeTab == .proxy || self.memoryGuardEnabled
         let connectionsEnabled = activeTab == .proxy || activeTab == .connections
         let logsEnabled = activeTab == .logs
 

@@ -194,6 +194,44 @@ private struct StatusItemBannerRootView: View {
     }
 }
 
+private enum PanelShortcutAction: Equatable {
+    case closeSidePopover
+    case closePanel
+    case selectTab(RootTab)
+    case focusSearch
+}
+
+@MainActor
+private final class QuickMenuActionTarget: NSObject {
+    private var actions: [Int: @MainActor () -> Void] = [:]
+    private var nextTag = 1
+
+    func makeItem(
+        title: String,
+        symbol: String? = nil,
+        isOn: Bool = false,
+        isEnabled: Bool = true,
+        action: @escaping @MainActor () -> Void) -> NSMenuItem
+    {
+        let item = NSMenuItem(title: title, action: #selector(self.invoke(_:)), keyEquivalent: "")
+        item.target = self
+        item.tag = self.nextTag
+        item.state = isOn ? .on : .off
+        item.isEnabled = isEnabled
+        if let symbol {
+            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        }
+        self.actions[self.nextTag] = action
+        self.nextTag += 1
+        return item
+    }
+
+    @objc
+    private func invoke(_ sender: NSMenuItem) {
+        self.actions[sender.tag]?()
+    }
+}
+
 @MainActor
 final class StatusItemController: NSObject {
     private let appViewModel: AppViewModel
@@ -222,10 +260,13 @@ final class StatusItemController: NSObject {
     private var lastDisplayRefreshAt: Date = .distantPast
     private var lastRenderedKey: (display: MenuBarDisplay, scale: CGFloat)?
     private var globalEventMonitor: Any?
+    private var localKeyMonitor: Any?
     private var screenParametersObserver: Any?
     private var backingPropertiesObserver: Any?
+    private var popoverAnchorContext: PanelAnchorContext?
     private var lockedPanelOriginX: CGFloat?
     private var popoverHostingController: NSHostingController<StatusItemPopoverRootView>?
+    private var popoverContainerController: NSViewController?
     private var bannerHostingController: NSHostingController<StatusItemBannerRootView>?
     private var panelStabilizationTask: Task<Void, Never>?
     private var panelPrewarmTask: Task<Void, Never>?
@@ -234,6 +275,13 @@ final class StatusItemController: NSObject {
     private let iconOnlyRefreshInterval: TimeInterval = 0.12
     private let speedDisplayRefreshInterval: TimeInterval = 1.0
     private static let popoverContentWidth: CGFloat = T.panelWidth
+    private static var panelShadowMargin: CGFloat {
+        PanelGlassContainerController.effectiveShadowMargin
+    }
+
+    private static var popoverWindowWidth: CGFloat {
+        Self.popoverContentWidth + Self.panelShadowMargin * 2
+    }
     fileprivate static let bannerShadowBleed: CGFloat = 24
     fileprivate static let bannerContentSize = NSSize(width: 328, height: 68)
     fileprivate static let bannerPanelSize = NSSize(
@@ -249,8 +297,8 @@ final class StatusItemController: NSObject {
             contentRect: NSRect(
                 x: 0,
                 y: 0,
-                width: Self.popoverContentWidth,
-                height: self.popoverLayoutModel.resolvedPanelHeight),
+                width: Self.popoverWindowWidth,
+                height: self.popoverLayoutModel.resolvedPanelHeight + Self.panelShadowMargin * 2),
             styleMask: [.borderless],
             backing: .buffered,
             defer: true)
@@ -291,10 +339,12 @@ final class StatusItemController: NSObject {
         self.pinStateCancellable?.cancel()
         self.bannerCancellable?.cancel()
         self.stopGlobalMonitor()
+        self.stopLocalKeyMonitor()
         self.stopObservingScreenParameters()
         self.hideBanner()
         self.popoverLayoutModel.flushMemory()
         self.unloadPopoverContent()
+        self.popoverAnchorContext = nil
         self.viewModel.setPanelPresented(false)
         NSStatusBar.system.removeStatusItem(self.statusItem)
     }
@@ -305,24 +355,122 @@ final class StatusItemController: NSObject {
         }
         guard let button = statusItem.button else { return }
         guard !self.panel.isVisible else { return }
-        self.openPopover(relativeTo: button)
+        self.openPopover(relativeTo: button, clickLocation: nil)
     }
 
     @objc
     private func togglePopover(_ sender: AnyObject?) {
         guard let button = statusItem.button else { return }
 
+        if let event = NSApp.currentEvent, Self.isStatusItemContextEvent(event.type, modifiers: event.modifierFlags) {
+            if self.panel.isVisible {
+                self.closePopover(nil)
+            }
+            self.presentStatusItemQuickMenu(relativeTo: button)
+            return
+        }
+
         if self.panel.isVisible {
             self.closePopover(nil)
             return
         }
 
-        self.openPopover(relativeTo: button)
+        let clickLocation = NSApp.currentEvent?.type == .leftMouseUp ? NSEvent.mouseLocation : nil
+        self.openPopover(relativeTo: button, clickLocation: clickLocation)
     }
 
-    private func openPopover(relativeTo button: NSStatusBarButton) {
+    private static func isStatusItemContextEvent(_ type: NSEvent.EventType, modifiers: NSEvent.ModifierFlags) -> Bool {
+        type == .rightMouseUp
+            || type == .rightMouseDown
+            || ((type == .leftMouseUp || type == .leftMouseDown) && modifiers.contains(.control))
+    }
+
+    private func presentStatusItemQuickMenu(relativeTo button: NSStatusBarButton) {
+        let menu = NSMenu()
+        let target = QuickMenuActionTarget()
+        let vm = self.appViewModel
+
+        menu.addItem(target.makeItem(title: vm.tr("ui.action.open_panel"), symbol: "macwindow") { [weak self] in
+            self?.presentPopover()
+        })
+        menu.addItem(.separator())
+
+        for (mode, key) in [(CoreMode.rule, "ui.mode.rule"), (.global, "ui.mode.global"), (.direct, "ui.mode.direct")] {
+            menu.addItem(target.makeItem(
+                title: vm.tr(key),
+                isOn: vm.currentMode == mode,
+                isEnabled: vm.isModeSwitchEnabled)
+            {
+                Task { await vm.switchMode(to: mode) }
+            })
+        }
+
+        menu.addItem(.separator())
+        menu.addItem(target.makeItem(
+            title: vm.tr("ui.quick.system_proxy"),
+            isOn: vm.isSystemProxyEnabled,
+            isEnabled: !vm.proxyStore.isProxySyncing)
+        {
+            let next = !vm.isSystemProxyEnabled
+            Task { await vm.toggleSystemProxy(next) }
+        })
+        menu.addItem(target.makeItem(
+            title: vm.tr("ui.quick.tun_mode"),
+            isOn: vm.isTunEnabled,
+            isEnabled: vm.isTunToggleEnabled)
+        {
+            let next = !vm.isTunEnabled
+            Task { await vm.toggleTunMode(next) }
+        })
+
+        menu.addItem(.separator())
+        menu.addItem(target.makeItem(
+            title: vm.primaryCoreActionLabel,
+            symbol: vm.primaryCoreActionIconName,
+            isEnabled: !vm.isRemoteTarget && vm.isPrimaryCoreActionEnabled)
+        {
+            Task { await vm.performPrimaryCoreAction() }
+        })
+        if vm.isRuntimeRunning {
+            menu.addItem(target.makeItem(
+                title: vm.tr("ui.action.stop"),
+                symbol: "stop.circle",
+                isEnabled: !vm.isRemoteTarget && !vm.isCoreActionProcessing)
+            {
+                Task { await vm.stopCore() }
+            })
+        }
+
+        menu.addItem(.separator())
+        menu.addItem(target.makeItem(title: vm.tr("ui.action.quit"), symbol: "power") {
+            Task { await vm.quitApp() }
+        })
+
+        withExtendedLifetime(target) {
+            let location = NSPoint(x: 0, y: button.bounds.height + 4)
+            menu.popUp(positioning: nil, at: location, in: button)
+        }
+    }
+
+    private func openPopover(relativeTo button: NSStatusBarButton, clickLocation: CGPoint? = nil) {
         self.panelPrewarmTask?.cancel()
         self.panelPrewarmTask = nil
+
+        let buttonContext = PanelAnchorContext.resolve(for: button)
+        let resolvedContext: PanelAnchorContext?
+        if let clickLocation,
+           let clickScreen = NSScreen.screens.first(where: { $0.frame.contains(clickLocation) })
+        {
+            resolvedContext = PanelAnchorContext.menuBarAnchor(
+                buttonContext: buttonContext,
+                clickLocation: clickLocation,
+                screenFrame: clickScreen.frame,
+                visibleFrame: clickScreen.visibleFrame)
+        } else {
+            resolvedContext = buttonContext
+        }
+        self.popoverAnchorContext = resolvedContext
+
         self.ensurePopoverContent()
         self.refreshPopoverMaximumHeight()
         self.popoverLayoutModel.seedPanelHeight(for: self.appViewModel.activeMenuTab)
@@ -336,6 +484,7 @@ final class StatusItemController: NSObject {
         self.suppressPanelScrollIndicators()
         self.schedulePanelStabilizationPasses(for: button)
         self.startGlobalMonitor()
+        self.startLocalKeyMonitor()
         // Defer panel visibility notification (network fetch & @Published broadcasts) to the
         // next runloop tick so it never competes with the initial frame paint.
         DispatchQueue.main.async { [weak self] in
@@ -348,10 +497,12 @@ final class StatusItemController: NSObject {
     private func closePopover(_ sender: Any?) {
         SideAttachedPopoverRegistry.closeActiveIfNeeded()
         self.panel.orderOut(sender)
+        self.popoverAnchorContext = nil
         self.lockedPanelOriginX = nil
         self.panelStabilizationTask?.cancel()
         self.panelStabilizationTask = nil
         self.stopGlobalMonitor()
+        self.stopLocalKeyMonitor()
         self.popoverLayoutModel.flushMemory()
         self.viewModel.setPanelPresented(false)
     }
@@ -360,7 +511,7 @@ final class StatusItemController: NSObject {
         self.panel.isReleasedWhenClosed = false
         self.panel.isOpaque = false
         self.panel.backgroundColor = .clear
-        self.panel.hasShadow = true
+        self.panel.hasShadow = Self.panelShadowMargin == 0
         self.panel.acceptsMouseMovedEvents = true
         self.panel.becomesKeyOnlyIfNeeded = false
         self.panel.hidesOnDeactivate = false
@@ -392,12 +543,13 @@ final class StatusItemController: NSObject {
             guard let self, !self.panel.isVisible, self.popoverHostingController == nil else { return }
             self.ensurePopoverContent()
             self.popoverLayoutModel.seedPanelHeight(for: self.appViewModel.activeMenuTab)
+            let margin = Self.panelShadowMargin
             let prewarmSize = NSSize(
-                width: Self.popoverContentWidth,
-                height: self.popoverLayoutModel.resolvedPanelHeight)
+                width: Self.popoverWindowWidth,
+                height: self.popoverLayoutModel.resolvedPanelHeight + margin * 2)
             self.panel.setContentSize(prewarmSize)
-            self.popoverHostingController?.view.frame = NSRect(origin: .zero, size: prewarmSize)
-            self.popoverHostingController?.view.layoutSubtreeIfNeeded()
+            self.popoverContainerController?.view.frame = NSRect(origin: .zero, size: prewarmSize)
+            self.popoverContainerController?.view.layoutSubtreeIfNeeded()
         }
     }
 
@@ -406,17 +558,21 @@ final class StatusItemController: NSObject {
             let hc = NSHostingController(rootView: self.popoverRootView)
             // The controller owns the window frame; prevent SwiftUI from fighting setFrame on tab switches.
             hc.sizingOptions = []
+            let container = PanelGlassContainerController.wrapping(hc, cornerRadius: T.panelCornerRadius)
             self.popoverHostingController = hc
-            self.panel.contentViewController = hc
+            self.popoverContainerController = container
+            container.view.frame = NSRect(origin: .zero, size: self.panel.frame.size)
+            self.panel.contentViewController = container
             self.suppressPanelScrollIndicators()
-        } else if self.panel.contentViewController !== self.popoverHostingController {
-            self.panel.contentViewController = self.popoverHostingController
+        } else if let container = self.popoverContainerController, self.panel.contentViewController !== container {
+            self.panel.contentViewController = container
         }
     }
 
     private func unloadPopoverContent() {
         self.panel.contentViewController = nil
         self.popoverHostingController = nil
+        self.popoverContainerController = nil
     }
 
     private var popoverRootView: StatusItemPopoverRootView {
@@ -432,7 +588,7 @@ final class StatusItemController: NSObject {
         button.imagePosition = .imageOnly
         button.target = self
         button.action = #selector(self.togglePopover(_:))
-        button.sendAction(on: [.leftMouseUp])
+        button.sendAction(on: [.leftMouseUp, .rightMouseUp])
     }
 
     private func bindSession() {
@@ -584,15 +740,23 @@ final class StatusItemController: NSObject {
             let isLeftMouseDown = event.type == .leftMouseDown
             DispatchQueue.main.async {
                 guard let self, self.panel.isVisible, !self.appViewModel.isPinned else { return }
+                guard self.panel.attachedSheet == nil else { return }
                 // Let the status item handle its own mouse-up toggle instead of closing on mouse-down
                 // and immediately reopening on mouse-up.
-                if isLeftMouseDown,
-                   let anchor = self.resolvedStatusItemAnchorContext(for: self.statusItem.button),
-                   anchor.anchorFrameOnScreen.contains(clickLocation)
-                {
-                    return
+                if isLeftMouseDown {
+                    let hitsButton = PanelAnchorContext.resolve(for: self.statusItem.button)?
+                        .anchorFrameOnScreen.contains(clickLocation) == true
+                    let hitsClickedAnchor = self.popoverAnchorContext?
+                        .anchorFrameOnScreen.insetBy(dx: -18, dy: -14).contains(clickLocation) == true
+                    if hitsButton || hitsClickedAnchor {
+                        return
+                    }
                 }
-                guard !self.panel.frame.contains(clickLocation) else { return }
+                let margin = Self.panelShadowMargin
+                let visiblePanelRect = margin > 0
+                    ? self.panel.frame.insetBy(dx: margin, dy: margin)
+                    : self.panel.frame
+                guard !visiblePanelRect.contains(clickLocation) else { return }
                 self.closePopover(nil)
             }
         }
@@ -602,6 +766,89 @@ final class StatusItemController: NSObject {
         guard let globalEventMonitor else { return }
         NSEvent.removeMonitor(globalEventMonitor)
         self.globalEventMonitor = nil
+    }
+
+    private static func resolveShortcutAction(
+        keyCode: UInt16,
+        characters: String?,
+        modifiers: NSEvent.ModifierFlags,
+        isPinned: Bool,
+        hasAttachedSheet: Bool,
+        hasSidePopover: Bool,
+        isEditingText: Bool,
+        currentTab: RootTab) -> PanelShortcutAction?
+    {
+        guard !hasAttachedSheet else { return nil }
+        let relevant = modifiers.intersection([.command, .option, .control, .shift])
+        let lower = characters?.lowercased()
+
+        if relevant == .command {
+            switch lower {
+            case "1": return .selectTab(.proxy)
+            case "2": return .selectTab(.rules)
+            case "3": return .selectTab(.connections)
+            case "4": return .selectTab(.logs)
+            case "5": return .selectTab(.system)
+            case "f":
+                switch currentTab {
+                case .rules, .connections, .logs:
+                    return .focusSearch
+                case .proxy, .system:
+                    return nil
+                }
+            default:
+                return nil
+            }
+        }
+
+        if keyCode == 53, relevant.isEmpty {
+            if hasSidePopover {
+                return .closeSidePopover
+            }
+            if !isEditingText, !isPinned {
+                return .closePanel
+            }
+        }
+
+        return nil
+    }
+
+    private func startLocalKeyMonitor() {
+        self.stopLocalKeyMonitor()
+        self.localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
+            guard let self, self.panel.isVisible else { return event }
+            let isEditingText = NSApp.keyWindow?.firstResponder is NSTextView
+            guard let action = Self.resolveShortcutAction(
+                keyCode: event.keyCode,
+                characters: event.charactersIgnoringModifiers,
+                modifiers: event.modifierFlags,
+                isPinned: self.appViewModel.isPinned,
+                hasAttachedSheet: self.panel.attachedSheet != nil,
+                hasSidePopover: SideAttachedPopoverRegistry.hasActivePopover,
+                isEditingText: isEditingText,
+                currentTab: self.appViewModel.activeMenuTab)
+            else {
+                return event
+            }
+
+            switch action {
+            case .closeSidePopover:
+                SideAttachedPopoverRegistry.closeActiveIfNeeded()
+            case .closePanel:
+                self.closePopover(nil)
+            case let .selectTab(tab):
+                self.appViewModel.setActiveMenuTab(tab)
+            case .focusSearch:
+                self.appViewModel.requestSearchFocus()
+            }
+            return nil
+        }
+    }
+
+    private func stopLocalKeyMonitor() {
+        guard let localKeyMonitor else { return }
+        NSEvent.removeMonitor(localKeyMonitor)
+        self.localKeyMonitor = nil
     }
 
     private func observeScreenParameterChanges() {
@@ -658,7 +905,10 @@ final class StatusItemController: NSObject {
     }
 
     private func applyPopoverSize(preferredHeight: CGFloat, preserveHorizontalPosition: Bool) {
-        let targetSize = NSSize(width: Self.popoverContentWidth, height: preferredHeight)
+        let margin = Self.panelShadowMargin
+        let targetSize = NSSize(
+            width: Self.popoverWindowWidth,
+            height: preferredHeight + margin * 2)
 
         let widthChanged = abs(panel.frame.width - targetSize.width) > 0.5
         let heightChanged = abs(panel.frame.height - targetSize.height) > 0.5
@@ -735,8 +985,13 @@ final class StatusItemController: NSObject {
     {
         guard let anchorContext = self.resolvedStatusItemAnchorContext(for: button) else { return nil }
 
+        let margin = Self.panelShadowMargin
+        let visibleContentSize = NSSize(
+            width: max(1, panelSize.width - margin * 2),
+            height: max(1, panelSize.height - margin * 2))
+
         let placement = anchorContext.menuBarDropdownPlacement(
-            panelSize: panelSize,
+            panelSize: visibleContentSize,
             options: MenuBarDropdownPlacementOptions(
                 horizontalPadding: self.panelHorizontalPadding,
                 verticalSpacing: self.panelTopSpacing,
@@ -746,11 +1001,13 @@ final class StatusItemController: NSObject {
 
         self.lockedPanelOriginX = placement.lockedOriginX
 
-        return placement.frame.origin
+        return NSPoint(
+            x: placement.frame.origin.x - margin,
+            y: placement.frame.origin.y - margin)
     }
 
     private func resolvedStatusItemAnchorContext(for button: NSStatusBarButton?) -> PanelAnchorContext? {
-        PanelAnchorContext.resolve(for: button)
+        self.popoverAnchorContext ?? PanelAnchorContext.resolve(for: button)
     }
 
     private func presentBanner(_ banner: StatusItemBanner) {

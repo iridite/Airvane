@@ -385,6 +385,9 @@ struct SystemTabView: TranslatingView {
                     symbol: "arrow.triangle.2.circlepath",
                     isOn: self.$appViewModel.autoCloseConnectionsOnSwitch)
                     .help(self.tr("ui.settings.auto_close_connections.help"))
+                if !isRemote {
+                    self.memoryGuardRows
+                }
                 self.settingsSelectionRow(.init(
                     title: self.tr("ui.settings.menu_bar_style"),
                     symbol: "menubar.rectangle",
@@ -645,6 +648,58 @@ struct SystemTabView: TranslatingView {
                     text: feedback.message,
                     color: feedback.color,
                     symbol: feedback.symbol)
+            }
+        }
+    }
+
+    private var memoryGuardThresholdOptions: [(mb: Int, key: String)] {
+        [
+            (500, "ui.settings.memory_guard_threshold.500mb"),
+            (1024, "ui.settings.memory_guard_threshold.1gb"),
+            (2048, "ui.settings.memory_guard_threshold.2gb"),
+            (5120, "ui.settings.memory_guard_threshold.5gb"),
+        ]
+    }
+
+    @ViewBuilder
+    private var memoryGuardRows: some View {
+        let enabledBinding = Binding<Bool>(
+            get: { self.appViewModel.memoryGuardThresholdMB > 0 },
+            set: { enabled in
+                self.appViewModel.memoryGuardThresholdMB = enabled ? 1024 : 0
+                if enabled {
+                    self.appViewModel.startMemoryGuardIfNeeded()
+                } else {
+                    self.appViewModel.stopMemoryGuard()
+                }
+            })
+
+        self.settingsToggleRow(
+            self.tr("ui.settings.memory_guard_enabled"),
+            symbol: "memorychip",
+            isOn: enabledBinding)
+            .help(self.tr("ui.settings.memory_guard_enabled.help"))
+
+        if self.appViewModel.memoryGuardThresholdMB > 0 {
+            let currentKey = self.memoryGuardThresholdOptions
+                .first(where: { $0.mb == self.appViewModel.memoryGuardThresholdMB })?.key
+                ?? "ui.settings.memory_guard_threshold.1gb"
+
+            self.settingsMenuRow(
+                self.tr("ui.settings.memory_guard_threshold"),
+                symbol: "gauge.with.needle",
+                valueText: self.tr(currentKey))
+            { dismiss in
+                ForEach(self.memoryGuardThresholdOptions, id: \.mb) { option in
+                    AttachedPopoverMenuItem(
+                        title: self.tr(option.key),
+                        selected: self.appViewModel.memoryGuardThresholdMB == option.mb)
+                    {
+                        self.appViewModel.memoryGuardThresholdMB = option.mb
+                        self.appViewModel.startMemoryGuardIfNeeded()
+                        dismiss()
+                    }
+                }
             }
         }
     }

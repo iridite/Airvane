@@ -17,11 +17,12 @@ extension AppViewModel {
         case restart
     }
 
-    func startCore(trigger: StartTrigger = .manual) async {
+    func startCore(trigger: StartTrigger = .manual, alertOnFailure: Bool = true) async {
         guard !self.isRemoteTarget else { return }
         guard !isCoreActionProcessing else { return }
         if trigger == .manual {
             shouldResumeCoreAfterNetworkRecovery = false
+            self.cancelPendingCoreAutoRestart(reason: "manual start")
         }
         coreActionState = .starting
         defer { coreActionState = .idle }
@@ -31,12 +32,18 @@ extension AppViewModel {
         var settingsOverlay = currentEditableSettingsSnapshot()
         settingsOverlay = self.overlayApplyingPendingCoreFeatureRecovery(settingsOverlay)
         preserveLocalSettingsOnNextSync = true
+        var launchingConfigPath: String?
         do {
             guard let configPath = await resolveSelectedConfigPath() else {
                 let message = tr("log.start.no_config")
-                self.reportCoreStartFailure(message: message, trigger: trigger, markFailedOnManual: false)
+                self.reportCoreStartFailure(
+                    message: message,
+                    trigger: trigger,
+                    markFailedOnManual: false,
+                    alert: alertOnFailure)
                 return
             }
+            launchingConfigPath = configPath
 
             settingsOverlay = try await prepareTunOverlayForCoreStartup(settingsOverlay)
 
@@ -68,19 +75,54 @@ extension AppViewModel {
                     refreshSystemProxyBeforeOverlay: true,
                     refreshSystemProxyAfterBootstrap: false,
                     autoTestGroupLatencies: true))
+            self.resetCoreAutoRestartState()
         } catch {
             preserveLocalSettingsOnNextSync = false
-            let message = tr("log.start.failed", self.coreErrorMessage(error))
-            self.reportCoreStartFailure(message: message, trigger: trigger, markFailedOnManual: true)
+            var message = tr("log.start.failed", self.coreErrorMessage(error))
+            if let hint = await self.describeStartupPortConflictHint(configPath: launchingConfigPath) {
+                message += "\n" + hint
+            }
+            self.reportCoreStartFailure(
+                message: message,
+                trigger: trigger,
+                markFailedOnManual: true,
+                alert: alertOnFailure)
         }
     }
 
-    private func reportCoreStartFailure(message: String, trigger: StartTrigger, markFailedOnManual: Bool) {
+    private func describeStartupPortConflictHint(configPath: String?) async -> String? {
+        let path: String
+        if let configPath, !configPath.isEmpty {
+            path = configPath
+        } else if let resolved = await self.resolveSelectedConfigPath() {
+            path = resolved
+        } else {
+            return nil
+        }
+
+        let conflicts = await Task.detached(priority: .utility) {
+            CoreStartupDiagnostics.portConflicts(configPath: path)
+        }.value
+        guard !conflicts.isEmpty else { return nil }
+        let detail = conflicts
+            .map { tr("app.core.port_conflict.item", Int32($0.port), $0.processName, $0.pid) }
+            .joined(separator: "; ")
+        return tr("app.core.port_conflict.hint", detail)
+    }
+
+    private func reportCoreStartFailure(
+        message: String,
+        trigger: StartTrigger,
+        markFailedOnManual: Bool,
+        alert: Bool = true)
+    {
         self.appendLog(level: "error", message: message)
-        self.presentCoreFailureAlert(
-            title: self.tr("app.core.alert.start_failed.title"),
-            message: message,
-            dedupeKey: "core-start-failed")
+        if alert {
+            self.presentCoreFailureAlert(
+                title: self.tr("app.core.alert.start_failed.title"),
+                message: message,
+                dedupeKey: "core-start-failed")
+        }
         if trigger == .auto {
             self.startupErrorMessage = message
             self.statusText = "Stopped"
@@ -91,11 +133,100 @@ extension AppViewModel {
         }
     }
 
+    func handleUnexpectedCoreTermination(code: Int32) {
+        let message = self.tr("log.process.terminated", code)
+        self.statusText = "Failed"
+        self.apiStatus = .failed
+        self.resetTrafficPresentation()
+        self.appendLog(level: "error", message: message)
+        self.cancelPolling()
+
+        guard self.shouldAutoRestartCore() else {
+            if self.coreActionState == .idle, !self.isPreparingForTermination {
+                self.presentCoreFailureAlert(
+                    title: self.tr("app.core.alert.process_terminated.title"),
+                    message: message,
+                    dedupeKey: "core-process-terminated",
+                    style: .critical)
+            }
+            return
+        }
+
+        let now = Date()
+        if let windowStart = self.coreAutoRestartWindowStart,
+           now.timeIntervalSince(windowStart) > self.coreAutoRestartWindow
+        {
+            self.coreAutoRestartAttempt = 0
+            self.coreAutoRestartWindowStart = now
+        } else if self.coreAutoRestartWindowStart == nil {
+            self.coreAutoRestartWindowStart = now
+        }
+
+        guard self.coreAutoRestartAttempt < self.coreAutoRestartMaxAttempts else {
+            if self.coreActionState == .idle {
+                self.presentCoreFailureAlert(
+                    title: self.tr("app.core.alert.process_terminated.title"),
+                    message: message,
+                    dedupeKey: "core-process-terminated",
+                    style: .critical)
+            }
+            return
+        }
+
+        let attemptIndex = self.coreAutoRestartAttempt
+        self.coreAutoRestartAttempt += 1
+        let delaySeconds = self.coreAutoRestartBackoffSeconds[min(attemptIndex, self.coreAutoRestartBackoffSeconds.count - 1)]
+        let isFinalAttempt = self.coreAutoRestartAttempt >= self.coreAutoRestartMaxAttempts
+
+        self.appendLog(
+            level: "warning",
+            message: self.tr(
+                "log.core.auto_restart.scheduled",
+                Int(delaySeconds),
+                self.coreAutoRestartAttempt,
+                self.coreAutoRestartMaxAttempts))
+
+        self.coreAutoRestartTask?.cancel()
+        self.coreAutoRestartTask = Task { [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: delaySeconds * 1_000_000_000)
+            } catch {
+                return
+            }
+            guard let self, !Task.isCancelled, self.shouldAutoRestartCore() else { return }
+            self.coreAutoRestartTask = nil
+            await self.startCore(trigger: .auto, alertOnFailure: isFinalAttempt)
+        }
+    }
+
+    private func shouldAutoRestartCore() -> Bool {
+        !self.isRemoteTarget
+            && !self.isPreparingForTermination
+            && self.coreActionState == .idle
+            && self.networkReachabilityStatus != .offline
+    }
+
+    func resetCoreAutoRestartState() {
+        self.coreAutoRestartTask?.cancel()
+        self.coreAutoRestartTask = nil
+        self.coreAutoRestartAttempt = 0
+        self.coreAutoRestartWindowStart = nil
+    }
+
+    func cancelPendingCoreAutoRestart(reason: String) {
+        guard self.coreAutoRestartTask != nil else { return }
+        self.coreAutoRestartTask?.cancel()
+        self.coreAutoRestartTask = nil
+        self.appendLog(level: "info", message: self.tr("log.core.auto_restart.cancelled", reason))
+    }
+
     func stopCore(trigger: StopTrigger = .manual) async {
         guard !self.isRemoteTarget else { return }
         guard !isCoreActionProcessing else { return }
+        self.cancelPendingCoreAutoRestart(reason: "stop requested")
         if trigger == .manual {
             shouldResumeCoreAfterNetworkRecovery = false
+            self.resetCoreAutoRestartState()
         }
         let recoverySnapshotBeforeStop = self.currentCoreFeatureRecoverySnapshot()
         coreActionState = .stopping
@@ -117,6 +248,7 @@ extension AppViewModel {
     func restartCore(trigger: ProviderRefreshTrigger = .restart) async {
         guard !self.isRemoteTarget else { return }
         guard !isCoreActionProcessing else { return }
+        self.cancelPendingCoreAutoRestart(reason: "restart requested")
         coreActionState = .restarting
         defer { coreActionState = .idle }
         preserveLocalSettingsOnNextSync = true
@@ -205,6 +337,8 @@ extension AppViewModel {
 
     func cancelOwnedTasks() {
         self.shouldResumeCoreAfterNetworkRecovery = false
+        self.coreAutoRestartTask?.cancel()
+        self.coreAutoRestartTask = nil
         self.stopNetworkReachabilityMonitoring()
         self.stopConfigDirectoryMonitoring()
         self.cancelDeferredEditableSettingsOverlaySync()
@@ -238,6 +372,7 @@ extension AppViewModel {
     }
 
     private func prepareForTermination() {
+        self.isPreparingForTermination = true
         self.defaults.set(self.isSystemProxyEnabled, forKey: self.systemProxyEnabledOnQuitKey)
         self.cancelOwnedTasks()
         self.flushPendingMihomoLogsIfNeeded()

@@ -424,3 +424,26 @@
 "log.proxy.auto_closed_connections" = "已自动断开 %d 条旧代理连接（%@）";
 "ui.action.check_exit_region" = "检测出口 IP / AI 地区";
 "log.diagnostics.exit_region" = "出口检测: %@ | %@";
+
+// 暂停刷新、快捷菜单、崩溃自愈与内存守护
+"ui.action.open_panel" = "打开面板";
+"ui.action.pause_refresh" = "暂停刷新";
+"ui.action.resume_refresh" = "恢复刷新";
+"ui.action.paused" = "已暂停";
+"log.core.auto_restart.scheduled" = "内核异常退出，%d 秒后自动重启（第 %d/%d 次）";
+"log.core.auto_restart.cancelled" = "已取消排队中的自动重启：%@";
+"app.core.port_conflict.item" = "%d 端口被 %@（PID %d）占用";
+"app.core.port_conflict.hint" = "检测到端口冲突：%@。请到「系统 → 代理端口」改用其他端口，或先退出占用该端口的程序。";
+"ui.section.memory_guard" = "内核内存守护";
+"ui.settings.memory_guard_enabled" = "内存超限自动重启";
+"ui.settings.memory_guard_enabled.help" = "开启后持续监控内核内存，连续超阈值时自动重启内核；冷却 10 分钟，连续 3 轮未回落则会话内停用。";
+"ui.settings.memory_guard_threshold" = "内存上限";
+"ui.settings.memory_guard_threshold.off" = "关闭";
+"ui.settings.memory_guard_threshold.500mb" = "500 MB";
+"ui.settings.memory_guard_threshold.1gb" = "1 GB";
+"ui.settings.memory_guard_threshold.2gb" = "2 GB";
+"ui.settings.memory_guard_threshold.5gb" = "5 GB";
+"app.memoryguard.restarted" = "内核内存超过 %d MB 阈值，内存守护已自动重启内核。";
+"app.memoryguard.tripped" = "内核内存持续超过 %d MB（已自动重启 %d 轮仍未回落），内存守护已停用，请手动检查内核。";
+"ui.banner.memory_guard.restarted" = "内存守护已重启内核";
+"ui.banner.memory_guard.tripped" = "内存守护已停用";

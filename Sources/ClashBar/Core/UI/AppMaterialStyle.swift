@@ -29,6 +29,21 @@ struct AppMaterialSurface: View {
 }
 
 extension View {
+    /// Floating panel root surface: on macOS 26+ `PanelGlassContainerController` provides the
+    /// native `NSGlassEffectView` backdrop; on macOS 13–15 we render a translucent material card.
+    @ViewBuilder
+    func rootPanelSurface(cornerRadius: CGFloat, stroke: Color) -> some View {
+        if #available(macOS 26.0, *) {
+            self
+        } else {
+            self.background(
+                AppMaterialSurface(
+                    cornerRadius: cornerRadius,
+                    fallbackStyle: .material(.regularMaterial),
+                    stroke: stroke))
+        }
+    }
+
     @ViewBuilder
     func appBorderedButtonStyle(prominent: Bool = false) -> some View {
         if prominent {

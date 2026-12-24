@@ -12,6 +12,7 @@ struct ConnectionsTabView: TranslatingView {
     @AppStorage("clashbar.connections.sort_option") private var storedSortOptionRawValue =
         ConnectionsSortOption.default.rawValue
     @StateObject private var viewModel = ConnectionsViewModel()
+    @FocusState private var isSearchFocused: Bool
 
     private enum ConnectionsLayout {
         static let topLineSpacing: CGFloat = T.space2
@@ -56,6 +57,10 @@ struct ConnectionsTabView: TranslatingView {
         .onChange(of: self.viewModel.filterText) { _ in self.refreshData() }
         .onChange(of: self.viewModel.transportFilter) { _ in self.refreshData() }
         .onChange(of: self.viewModel.sortOption) { _ in self.refreshData() }
+        .onChange(of: self.viewModel.isPaused) { _ in self.refreshData() }
+        .onChange(of: self.appViewModel.searchFocusRequestID) { _ in
+            self.isSearchFocused = true
+        }
     }
 
     private func refreshData() {
@@ -97,22 +102,45 @@ struct ConnectionsTabView: TranslatingView {
 
                 Spacer(minLength: 0)
 
+                if self.viewModel.isPaused {
+                    Text(self.tr("ui.action.paused"))
+                        .font(AppFont.captionSemibold)
+                        .foregroundStyle(nativeWarning.opacity(T.Opacity.solid))
+                        .padding(.horizontal, T.space4)
+                        .padding(.vertical, T.space1)
+                        .background(Capsule(style: .continuous).fill(nativeWarning.opacity(T.Opacity.tint)))
+                }
+
                 self.fractionSummaryBadge(
                     current: self.viewModel.visibleConnections.count,
-                    total: min(self.connectionsStore.connections.count, 120))
+                    total: min(self.viewModel.pausedTotalCount ?? self.connectionsStore.connections.count, 120))
+
+                self.compactTopIcon(
+                    self.viewModel.isPaused ? "play.fill" : "pause.fill",
+                    label: self.tr(self.viewModel.isPaused ? "ui.action.resume_refresh" : "ui.action.pause_refresh"),
+                    toneOverride: self.viewModel.isPaused ? nativeWarning : nativeInfo)
+                {
+                    self.viewModel.togglePause(currentConnections: self.connectionsStore.connections)
+                }
+                .help(self.tr(self.viewModel.isPaused ? "ui.action.resume_refresh" : "ui.action.pause_refresh"))
 
                 self.compactTopIcon(
                     "xmark",
                     label: self.tr("ui.action.close_all"),
                     warning: true)
                 {
+                    self.viewModel.clearPausedSnapshot()
                     await self.appViewModel.closeAllConnections()
+                    self.refreshData()
                 }
                 .help(self.tr("ui.action.close_all"))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            self.filterTextField(self.tr("ui.placeholder.filter_connection"), text: self.$viewModel.filterText)
+            self.filterTextField(
+                self.tr("ui.placeholder.filter_connection"),
+                text: self.$viewModel.filterText,
+                focus: self.$isSearchFocused)
         }
     }
 
@@ -156,6 +184,8 @@ struct ConnectionsTabView: TranslatingView {
 
         return ConnectionRowHoverContainer(
             onClose: {
+                self.viewModel.removePausedConnection(id: conn.id)
+                self.refreshData()
                 Task { await self.appViewModel.closeConnection(id: conn.id) }
             })
         {

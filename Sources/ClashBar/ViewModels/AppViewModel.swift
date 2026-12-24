@@ -197,6 +197,11 @@ final class AppViewModel: ObservableObject {
     @Published var appearanceMode: AppAppearanceMode = .system
     @Published var isPanelPresented: Bool = false
     @Published var activeMenuTab: RootTab = .proxy
+    @Published private(set) var searchFocusRequestID: Int = 0
+
+    func requestSearchFocus() {
+        self.searchFocusRequestID &+= 1
+    }
     @Published var launchAtLoginEnabled: Bool = false
     @Published var launchAtLoginErrorMessage: String?
     @Published var latestAppReleaseInfo: AppReleaseInfo?
@@ -416,6 +421,8 @@ final class AppViewModel: ObservableObject {
         .iconOnly.rawValue
     @AppStorage("clashbar.proxy.node.hide_unavailable") var hideUnavailableProxyNodes: Bool = false
     @AppStorage("clashbar.proxy.auto_close_connections") var autoCloseConnectionsOnSwitch: Bool = true
+    @AppStorage("clashbar.memoryguard.thresholdmb") var memoryGuardThresholdMB: Int = 0
+    var memoryGuardEngine: MemoryGuardEngine?
     let selectedConfigKey = "clashbar.config.selected.filename"
     let legacySelectedConfigKey = "clashbar.config.selected"
     let remoteConfigSourcesKey = "clashbar.config.remote.sources.v1"
@@ -463,6 +470,13 @@ final class AppViewModel: ObservableObject {
     let coreFailureAlertThrottleInterval: TimeInterval = 20
     var networkReachabilityStatus: NetworkReachabilityStatus = .unknown
     var shouldResumeCoreAfterNetworkRecovery = false
+    var coreAutoRestartAttempt = 0
+    var coreAutoRestartWindowStart: Date?
+    var coreAutoRestartTask: Task<Void, Never>?
+    let coreAutoRestartMaxAttempts = 3
+    let coreAutoRestartWindow: TimeInterval = 600
+    let coreAutoRestartBackoffSeconds: [UInt64] = [2, 6, 15]
+    var isPreparingForTermination = false
     var isNetworkReachabilityMonitoring = false
     var isSSIDStrategyMonitoring = false
     var pendingCoreFeatureRecoveryState: CoreFeatureRecoveryState?

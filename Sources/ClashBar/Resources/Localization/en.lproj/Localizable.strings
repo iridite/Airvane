@@ -424,3 +424,26 @@
 "log.proxy.auto_closed_connections" = "Auto-closed %d stale proxy connections (%@)";
 "ui.action.check_exit_region" = "Check Exit IP & AI Region";
 "log.diagnostics.exit_region" = "Exit check: %@ | %@";
+
+// Live pause, quick menu, crash auto-restart, and memory guard
+"ui.action.open_panel" = "Open Panel";
+"ui.action.pause_refresh" = "Pause Refresh";
+"ui.action.resume_refresh" = "Resume Refresh";
+"ui.action.paused" = "Paused";
+"log.core.auto_restart.scheduled" = "Core exited unexpectedly, restarting in %ds (attempt %d/%d)";
+"log.core.auto_restart.cancelled" = "Cancelled pending core auto-restart: %@";
+"app.core.port_conflict.item" = "port %d is held by %@ (PID %d)";
+"app.core.port_conflict.hint" = "Port conflict detected: %@. Change the port in System → Proxy Ports, or quit the process holding it first.";
+"ui.section.memory_guard" = "Kernel Memory Guard";
+"ui.settings.memory_guard_enabled" = "Auto-restart on memory leak";
+"ui.settings.memory_guard_enabled.help" = "Monitors kernel memory and automatically restarts the kernel when it stays above the threshold; 10-minute cooldown, disabled after 3 unresolved rounds.";
+"ui.settings.memory_guard_threshold" = "Threshold";
+"ui.settings.memory_guard_threshold.off" = "Off";
+"ui.settings.memory_guard_threshold.500mb" = "500 MB";
+"ui.settings.memory_guard_threshold.1gb" = "1 GB";
+"ui.settings.memory_guard_threshold.2gb" = "2 GB";
+"ui.settings.memory_guard_threshold.5gb" = "5 GB";
+"app.memoryguard.restarted" = "Kernel memory exceeded %d MB; memory guard restarted the kernel.";
+"app.memoryguard.tripped" = "Kernel memory stayed above %d MB after %d automatic restarts; memory guard is now disabled.";
+"ui.banner.memory_guard.restarted" = "Memory Guard Restarted Core";
+"ui.banner.memory_guard.tripped" = "Memory Guard Disabled";

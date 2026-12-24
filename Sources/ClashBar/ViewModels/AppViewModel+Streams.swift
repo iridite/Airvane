@@ -133,6 +133,7 @@ extension AppViewModel {
             onDecoded: { [weak self] (snapshot: MemorySnapshot) in
                 guard let self else { return }
                 memory = snapshot
+                self.ingestMemorySample(snapshot.inuse)
             })
     }
 

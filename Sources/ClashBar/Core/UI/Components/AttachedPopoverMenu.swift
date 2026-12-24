@@ -106,13 +106,7 @@ struct AttachedPopoverMenu<Label: View, Content: View>: View {
             .frame(width: self.width, alignment: .leading)
             .frame(maxHeight: self.maxHeight)
             .padding(T.space8)
-            .background {
-                AppMaterialSurface(
-                    cornerRadius: T.panelCornerRadius,
-                    fallbackStyle: .material(.regularMaterial),
-                    stroke: self.nativeSeparator.opacity(0.46),
-                    lineWidth: T.stroke)
-            }
+            .rootPanelSurface(cornerRadius: T.panelCornerRadius, stroke: self.nativeSeparator.opacity(0.46))
         }
     }
 
@@ -268,6 +262,10 @@ private protocol SideAttachedPopoverManaging: AnyObject {
 enum SideAttachedPopoverRegistry {
     fileprivate static var activeCoordinator: (any SideAttachedPopoverManaging)?
 
+    static var hasActivePopover: Bool {
+        self.activeCoordinator != nil
+    }
+
     static func closeActiveIfNeeded() {
         self.activeCoordinator?.deactivateAndClose()
     }
@@ -321,6 +319,8 @@ private struct SideAttachedPopoverHost<Content: View>: NSViewRepresentable {
         /// creates zero NSPanel / NSHostingController instances until a user actually hovers or clicks.
         private var panel: SideAttachedMenuPanel?
         private var hostingController: NSHostingController<Content>?
+        private var containerController: NSViewController?
+        private let shadowMargin = PanelGlassContainerController.effectiveShadowMargin
 
         private weak var anchorView: NSView?
         private weak var hostWindow: NSWindow?
@@ -364,6 +364,7 @@ private struct SideAttachedPopoverHost<Content: View>: NSViewRepresentable {
             }
 
             let hosting = NSHostingController(rootView: content)
+            let container = PanelGlassContainerController.wrapping(hosting, cornerRadius: T.panelCornerRadius)
             let panel = SideAttachedMenuPanel(
                 contentRect: NSRect(x: 0, y: 0, width: 240, height: 160),
                 styleMask: [.borderless, .nonactivatingPanel],
@@ -372,14 +373,15 @@ private struct SideAttachedPopoverHost<Content: View>: NSViewRepresentable {
             panel.isReleasedWhenClosed = false
             panel.isOpaque = false
             panel.backgroundColor = .clear
-            panel.hasShadow = true
+            panel.hasShadow = self.shadowMargin == 0
             panel.hidesOnDeactivate = true
             panel.level = .statusBar
             panel.collectionBehavior = [.transient, .moveToActiveSpace, .ignoresCycle]
-            panel.contentViewController = hosting
+            panel.contentViewController = container
             panel.acceptsMouseMovedEvents = true
 
             self.hostingController = hosting
+            self.containerController = container
             self.panel = panel
             self.needsRelayout = true
             self.installTrackingAreaOnce(on: hosting.view)
@@ -432,7 +434,15 @@ private struct SideAttachedPopoverHost<Content: View>: NSViewRepresentable {
             guard let anchorView else { return }
 
             let fitting = hosting.view.fittingSize
-            guard let anchorContext = PanelAnchorContext.resolve(for: anchorView) else { return }
+            guard let rawAnchorContext = PanelAnchorContext.resolve(for: anchorView) else { return }
+            let insetHostFrame = rawAnchorContext.hostWindowFrame.map {
+                self.shadowMargin > 0 ? $0.insetBy(dx: self.shadowMargin, dy: self.shadowMargin) : $0
+            }
+            let anchorContext = PanelAnchorContext(
+                visibleFrame: rawAnchorContext.visibleFrame,
+                anchorFrameOnScreen: rawAnchorContext.anchorFrameOnScreen,
+                hostWindowFrame: insetHostFrame)
+
             guard let placement = anchorContext.sideAttachedPlacement(
                 contentSize: fitting,
                 preferredWidth: self.width,
@@ -447,8 +457,11 @@ private struct SideAttachedPopoverHost<Content: View>: NSViewRepresentable {
                 self.attachmentSide = attachmentSide
             }
 
-            if panel.frame != placement.frame {
-                panel.setFrame(placement.frame, display: true)
+            let targetFrame = self.shadowMargin > 0
+                ? placement.frame.insetBy(dx: -self.shadowMargin, dy: -self.shadowMargin)
+                : placement.frame
+            if panel.frame != targetFrame {
+                panel.setFrame(targetFrame, display: true)
             }
             self.ensureExclusiveVisibility()
 
@@ -569,7 +582,9 @@ private struct SideAttachedPopoverHost<Content: View>: NSViewRepresentable {
 
             let triggerRectInWindow = anchorView.convert(anchorView.bounds, to: nil)
             let triggerRect = hostWindow.convertToScreen(triggerRectInWindow)
-            let panelRect = panel.frame
+            let panelRect = self.shadowMargin > 0
+                ? panel.frame.insetBy(dx: self.shadowMargin, dy: self.shadowMargin)
+                : panel.frame
 
             let bridgeMinY = min(triggerRect.minY - self.bridgeVerticalPadding, panelRect.minY)
             let bridgeMaxY = max(triggerRect.maxY + self.bridgeVerticalPadding, panelRect.maxY)

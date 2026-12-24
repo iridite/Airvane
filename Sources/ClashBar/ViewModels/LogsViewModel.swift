@@ -6,9 +6,33 @@ final class LogsViewModel: ObservableObject {
     @Published var selectedSources: Set<AppLogSource> = []
     @Published var selectedLevels: Set<LogLevelFilter> = []
     @Published var searchText: String = ""
+    @Published private(set) var isPaused: Bool = false
     @Published private(set) var visibleLogs: [AppErrorLogEntry] = []
+    @Published private(set) var matchedCount: Int = 0
+
+    private var pausedLogs: [AppErrorLogEntry]?
+    private static let renderLimit = 120
 
     init() {}
+
+    var pausedTotalCount: Int? {
+        self.isPaused ? self.pausedLogs?.count : nil
+    }
+
+    func togglePause(currentLogs: [AppErrorLogEntry]) {
+        if self.isPaused {
+            self.isPaused = false
+            self.pausedLogs = nil
+        } else {
+            self.isPaused = true
+            self.pausedLogs = currentLogs
+        }
+    }
+
+    func clearPausedSnapshot() {
+        guard self.isPaused else { return }
+        self.pausedLogs = []
+    }
 
     func toggleSource(_ source: AppLogSource) {
         self.toggleSelection(source, selection: &self.selectedSources)
@@ -24,15 +48,16 @@ final class LogsViewModel: ObservableObject {
         normalizedLevel: @escaping (String) -> String,
         levelFilter: @escaping (String) -> LogLevelFilter)
     {
-        let source = logs.prefix(120)
+        let activeSource = self.isPaused ? (self.pausedLogs ?? []) : logs
         let trimmedKeyword = self.searchText.trimmed
         let isShowingAllSources = self.selectedSources.isEmpty
         let isShowingAllLevels = self.selectedLevels.isEmpty
+        let isShowingAll = trimmedKeyword.isEmpty && isShowingAllSources && isShowingAllLevels
 
-        let nextLogs: [AppErrorLogEntry] = if trimmedKeyword.isEmpty, isShowingAllSources, isShowingAllLevels {
-            Array(source)
+        let matched: [AppErrorLogEntry] = if isShowingAll {
+            activeSource
         } else {
-            source.filter { log in
+            activeSource.filter { log in
                 guard isShowingAllSources || self.selectedSources.contains(log.source) else { return false }
                 guard trimmedKeyword.isEmpty || searchTextContent(log).localizedStandardContains(trimmedKeyword)
                 else {
@@ -43,6 +68,10 @@ final class LogsViewModel: ObservableObject {
             }
         }
 
+        let nextLogs = Array(matched.prefix(Self.renderLimit))
+        if self.matchedCount != matched.count {
+            self.matchedCount = matched.count
+        }
         guard nextLogs != self.visibleLogs else { return }
         self.visibleLogs = nextLogs
     }

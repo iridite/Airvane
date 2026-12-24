@@ -18,12 +18,14 @@ struct LogsTabView: TranslatingView {
     @EnvironmentObject var appViewModel: AppViewModel
     @EnvironmentObject var logsStore: LogsStore
     @StateObject private var viewModel = LogsViewModel()
+    @FocusState private var isSearchFocused: Bool
 
     var body: some View {
         let logs = self.viewModel.visibleLogs
+        let totalCount = self.viewModel.pausedTotalCount ?? self.logsStore.errorLogs.count
 
         return VStack(alignment: .leading, spacing: T.space6) {
-            self.logsControlCard(filteredCount: logs.count)
+            self.logsControlCard(filteredCount: self.viewModel.matchedCount, totalCount: totalCount)
 
             if logs.isEmpty {
                 emptyCard(self.tr("ui.empty.logs"))
@@ -42,6 +44,10 @@ struct LogsTabView: TranslatingView {
         .onChange(of: self.viewModel.selectedSources) { _ in self.refreshData() }
         .onChange(of: self.viewModel.selectedLevels) { _ in self.refreshData() }
         .onChange(of: self.viewModel.searchText) { _ in self.refreshData() }
+        .onChange(of: self.viewModel.isPaused) { _ in self.refreshData() }
+        .onChange(of: self.appViewModel.searchFocusRequestID) { _ in
+            self.isSearchFocused = true
+        }
     }
 
     private func refreshData() {
@@ -52,19 +58,31 @@ struct LogsTabView: TranslatingView {
             levelFilter: { level in self.logLevelFilter(level) })
     }
 
-    func logsControlCard(filteredCount: Int) -> some View {
+    func logsControlCard(filteredCount: Int, totalCount: Int) -> some View {
         self.tabControlCard {
             HStack(spacing: T.space6) {
                 self.logsSourceFilterButtons
 
                 Spacer(minLength: 0)
 
+                if self.viewModel.isPaused {
+                    Text(self.tr("ui.action.paused"))
+                        .font(AppFont.captionSemibold)
+                        .foregroundStyle(nativeWarning.opacity(T.Opacity.solid))
+                        .padding(.horizontal, T.space4)
+                        .padding(.vertical, T.space1)
+                        .background(Capsule(style: .continuous).fill(nativeWarning.opacity(T.Opacity.tint)))
+                }
+
                 self.coreLogLevelMenu
 
-                self.fractionSummaryBadge(current: filteredCount, total: self.logsStore.errorLogs.count)
+                self.fractionSummaryBadge(current: filteredCount, total: totalCount)
             }
             self.logsSecondaryControlRow
-            self.filterTextField(self.tr("ui.placeholder.search_logs"), text: self.$viewModel.searchText)
+            self.filterTextField(
+                self.tr("ui.placeholder.search_logs"),
+                text: self.$viewModel.searchText,
+                focus: self.$isSearchFocused)
         }
     }
 
@@ -73,6 +91,15 @@ struct LogsTabView: TranslatingView {
             self.logsLevelFilterButtons
 
             Spacer(minLength: 0)
+
+            self.compactTopIcon(
+                self.viewModel.isPaused ? "play.fill" : "pause.fill",
+                label: self.tr(self.viewModel.isPaused ? "ui.action.resume_refresh" : "ui.action.pause_refresh"),
+                toneOverride: self.viewModel.isPaused ? nativeWarning : nativeInfo)
+            {
+                self.viewModel.togglePause(currentLogs: self.logsStore.errorLogs)
+            }
+            .help(self.tr(self.viewModel.isPaused ? "ui.action.resume_refresh" : "ui.action.pause_refresh"))
 
             self.compactTopIcon(
                 "doc.on.doc",
@@ -90,7 +117,9 @@ struct LogsTabView: TranslatingView {
                 role: .destructive,
                 warning: true)
             {
+                self.viewModel.clearPausedSnapshot()
                 self.appViewModel.clearAllLogs()
+                self.refreshData()
             }
             .help(self.tr("ui.action.clear_all_logs"))
             .disabled(self.logsStore.errorLogs.isEmpty)

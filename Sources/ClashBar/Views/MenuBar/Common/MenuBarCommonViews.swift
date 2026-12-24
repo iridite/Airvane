@@ -432,11 +432,36 @@ extension View {
         .menuRowPadding(vertical: T.space4)
     }
 
-    func filterTextField(_ placeholder: String, text: Binding<String>) -> some View {
-        TextField(placeholder, text: text)
+    func filterTextField(
+        _ placeholder: String,
+        text: Binding<String>,
+        focus: FocusState<Bool>.Binding? = nil) -> some View
+    {
+        HStack(spacing: T.space4) {
+            Group {
+                if let focus {
+                    TextField(placeholder, text: text)
+                        .focused(focus)
+                } else {
+                    TextField(placeholder, text: text)
+                }
+            }
             .textFieldStyle(.roundedBorder)
-            .font(.app(size: T.FontSize.body, weight: .regular))
+            .font(AppFont.body)
             .foregroundStyle(self.nativePrimaryLabel)
+
+            if !text.wrappedValue.isEmpty {
+                Button {
+                    text.wrappedValue = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(AppFont.captionSemibold)
+                        .foregroundStyle(self.nativeTertiaryLabel)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear")
+            }
+        }
     }
 
     func emptyCard(_ text: String) -> some View {

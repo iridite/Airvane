@@ -9,6 +9,7 @@ struct RulesTabView: TranslatingView {
     @StateObject private var viewModel = RulesViewModel()
     @AppStorage("clashbar.rules.group_by_policy.v1") private var storedGroupByPolicy = false
     @State private var expandedPolicies: Set<String> = []
+    @FocusState private var isSearchFocused: Bool
 
     var body: some View {
         let output = self.viewModel.output
@@ -76,6 +77,9 @@ struct RulesTabView: TranslatingView {
         .onChange(of: self.viewModel.typeFilter) { _ in self.refreshData() }
         .onChange(of: self.viewModel.policyFilter) { _ in self.refreshData() }
         .onChange(of: self.viewModel.groupByPolicy) { _ in self.refreshData() }
+        .onChange(of: self.appViewModel.searchFocusRequestID) { _ in
+            self.isSearchFocused = true
+        }
     }
 
     private var hairline: some View {
@@ -108,7 +112,10 @@ struct RulesTabView: TranslatingView {
             }
 
             HStack(spacing: T.space6) {
-                self.filterTextField(self.tr("ui.placeholder.filter_rule"), text: self.$viewModel.filterText)
+                self.filterTextField(
+                    self.tr("ui.placeholder.filter_rule"),
+                    text: self.$viewModel.filterText,
+                    focus: self.$isSearchFocused)
                 self.rulesPolicyMenu
             }
         }
