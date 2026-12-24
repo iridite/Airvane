@@ -8,6 +8,10 @@ struct WorkingDirectoryManager {
     }
 
     var rootDirectoryURL: URL {
+        self.homeDirectory.appendingPathComponent("Library/Application Support/airvane", isDirectory: true)
+    }
+
+    var legacyClashBarDirectoryURL: URL {
         self.homeDirectory.appendingPathComponent("Library/Application Support/clashbar", isDirectory: true)
     }
 
@@ -36,6 +40,7 @@ struct WorkingDirectoryManager {
     }
 
     func bootstrapDirectories(fileManager: FileManager = .default) throws {
+        self.migrateFromLegacyDirectoryIfNeeded(fileManager: fileManager)
         try self.createDirectoryIfNeeded(self.rootDirectoryURL, fileManager: fileManager)
         try self.createDirectoryIfNeeded(self.configDirectoryURL, fileManager: fileManager)
         try self.createDirectoryIfNeeded(self.logsDirectoryURL, fileManager: fileManager)
@@ -44,14 +49,50 @@ struct WorkingDirectoryManager {
         try self.createDirectoryIfNeeded(self.coreDirectoryURL, fileManager: fileManager)
     }
 
+    /// One-time non-destructive migration for users upgrading from legacy ClashBar / MihomoBar
+    /// (`~/Library/Application Support/clashbar`) into `~/Library/Application Support/airvane`.
+    func migrateFromLegacyDirectoryIfNeeded(fileManager: FileManager = .default) {
+        let legacyRoot = self.legacyClashBarDirectoryURL
+        let targetRoot = self.rootDirectoryURL
+        guard fileManager.fileExists(atPath: legacyRoot.path) else { return }
+
+        let targetHasConfigs = !ConfigDirectoryManager.scanConfigFiles(in: self.configDirectoryURL).isEmpty
+        let targetHasCore = fileManager.fileExists(atPath: self.managedMihomoBinaryURL.path)
+        guard !targetHasConfigs, !targetHasCore else { return }
+
+        try? fileManager.createDirectory(at: targetRoot, withIntermediateDirectories: true)
+
+        let itemsToCopy = [
+            "config",
+            "core",
+            "icon",
+            "state",
+            "rule",
+            "ruleset",
+            "GeoSite.dat",
+            "GeoIP.dat",
+            "country.mmdb",
+            "ASN.mmdb",
+            "cache.db",
+        ]
+
+        for name in itemsToCopy {
+            let source = legacyRoot.appendingPathComponent(name)
+            let destination = targetRoot.appendingPathComponent(name)
+            guard fileManager.fileExists(atPath: source.path) else { continue }
+            guard !fileManager.fileExists(atPath: destination.path) else { continue }
+            try? fileManager.copyItem(at: source, to: destination)
+        }
+    }
+
     func normalizeAndValidateWithinRoot(_ url: URL, mustBeDirectory: Bool? = nil) throws -> URL {
         let standardized = url.standardizedFileURL
         let root = self.rootDirectoryURL.standardizedFileURL
         guard self.isDescendantOrEqual(standardized, parent: root) else {
             throw NSError(
-                domain: "ClashBar.PathSecurity",
+                domain: "Airvane.PathSecurity",
                 code: 403,
-                userInfo: [NSLocalizedDescriptionKey: "Path escapes ClashBar working directory: \(standardized.path)"])
+                userInfo: [NSLocalizedDescriptionKey: "Path escapes Airvane working directory: \(standardized.path)"])
         }
 
         if let mustBeDirectory {

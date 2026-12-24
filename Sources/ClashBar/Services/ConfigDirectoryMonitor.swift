@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 final class ConfigDirectoryMonitor: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "com.clashbar.config-monitor", qos: .utility)
+    private let queue = DispatchQueue(label: "com.airvane.config-monitor", qos: .utility)
     private let onChange: @Sendable () -> Void
     private let directorySource: DispatchSourceFileSystemObject
     private var selectedFileSource: DispatchSourceFileSystemObject?

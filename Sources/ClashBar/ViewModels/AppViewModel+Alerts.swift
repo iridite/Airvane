@@ -412,7 +412,7 @@ private final class AlertWindowController: NSObject, NSWindowDelegate {
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false)
-        panel.title = "MihomoBar"
+        panel.title = "Airvane"
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
         panel.level = level

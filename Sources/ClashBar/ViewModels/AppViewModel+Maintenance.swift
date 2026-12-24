@@ -440,7 +440,7 @@ extension AppViewModel {
     }
 
     var appReleaseIndexURL: URL? {
-        URL(string: "https://github.com/iridite/MihomoBar/releases")
+        URL(string: "https://github.com/iridite/Airvane/releases")
     }
 
     func refreshLatestAppRelease() async {

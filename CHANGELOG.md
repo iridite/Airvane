@@ -2,13 +2,13 @@
 
 ![macOS](https://img.shields.io/badge/macOS-Supported-000000?style=flat-square&logo=apple) ![Version](https://img.shields.io/badge/Release-v0.4.0-10B981?style=flat-square) ![Core](https://img.shields.io/badge/Core-Mihomo_Alpha-6366f1?style=flat-square)
 
-> **MihomoBar 首个独立发行版**（基于 `Sitoi/ClashBar v0.3.6` 深度性能优化与 Mihomo Alpha 原生增强），保留底层配置目录与 Helper 标识，老用户覆盖升级可 100% 无缝继承订阅、规则与系统授权。
+> **Airvane 首个独立发行版**（基于 `Sitoi/ClashBar v0.3.6` 深度性能优化与 Mihomo Alpha 原生增强），采用独立 Bundle ID（`com.airvane`）、独立系统代理 Helper（`com.airvane.helper`）与独立数据目录（`~/Library/Application Support/airvane`），首次启动自动从旧版 `~/Library/Application Support/clashbar` 与偏好设置无痛迁移，彻底避免与原版 ClashBar / Homebrew Cask 冲突。
 
 ### 📝 更新日志 (Changelog)
 
 **✨ 新增功能 (New Features)**
 
-- ![Feature](https://img.shields.io/badge/Feature-10B981?style=flat-square) **品牌升级为 MihomoBar**：更名应用显示名称与安装包产物（`MihomoBar.app` / `MihomoBar-0.4.0-*.dmg`），保持 `com.clashbar` Bundle ID 与 `~/Library/Application Support/clashbar` 数据目录不变，平滑承接既有配置。
+- ![Feature](https://img.shields.io/badge/Feature-10B981?style=flat-square) **独立品牌与隔离运行环境（Airvane）**：应用名称、可执行文件、Bundle ID（`com.airvane`）、系统代理 Helper（`com.airvane.helper`）与数据目录（`~/Library/Application Support/airvane`）全面独立，内建首次启动自动迁移旧版 `clashbar` 配置、内核与偏好设置，支持与上游 ClashBar 和睦共存且面向独立 Homebrew Tap 发布。
 - ![Feature](https://img.shields.io/badge/Feature-10B981?style=flat-square) **macOS 26 原生 Liquid Glass 面板**：通过 `NSGlassEffectView` 容器实现原生液态玻璃质感与柔和阴影外延，兼容 macOS 13–15 自动回退标准毛玻璃。
 - ![Feature](https://img.shields.io/badge/Feature-10B981?style=flat-square) **Mihomo Release / Alpha 通道与运维接口**：支持在系统设置选择 `Release` / `Alpha` 内核更新通道、升级或重载配置后自动恢复完整运行时覆盖设置、识别 `alpha-*` 版本的 `mips` TUN 协议栈，并集成 `POST /restart`（支持远程内核重启）、`POST /upgrade/ui` 与 `PUT /debug/gc`。
 - ![Feature](https://img.shields.io/badge/Feature-10B981?style=flat-square) **智能断连与出口/AI 地区检测**：切换节点、模式或 `fallback`/`url-test`/`smart`/`load-balance` 故障切换时自动清理残留旧连接（不误伤 `DIRECT`/`REJECT` 及健康延迟波动）；内置本机代理出口 IP 与 Gemini / ChatGPT 地区可用性一键检测。

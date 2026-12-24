@@ -1,15 +1,15 @@
 import Foundation
 
 public enum ProxyHelperConstants {
-    public static let machServiceName = "com.clashbar.helper"
-    public static let daemonPlistName = "com.clashbar.helper.plist"
-    public static let helperBundleProgram = "Contents/Library/HelperTools/com.clashbar.helper"
-    public static let helperBundlePlist = "Contents/Library/LaunchDaemons/com.clashbar.helper.plist"
-    public static let installedHelperPath = "/Library/PrivilegedHelperTools/com.clashbar.helper"
-    public static let installedPlistPath = "/Library/LaunchDaemons/com.clashbar.helper.plist"
-    public static let installedVersionPath = "/Library/PrivilegedHelperTools/com.clashbar.helper.version"
+    public static let machServiceName = "com.airvane.helper"
+    public static let daemonPlistName = "com.airvane.helper.plist"
+    public static let helperBundleProgram = "Contents/Library/HelperTools/com.airvane.helper"
+    public static let helperBundlePlist = "Contents/Library/LaunchDaemons/com.airvane.helper.plist"
+    public static let installedHelperPath = "/Library/PrivilegedHelperTools/com.airvane.helper"
+    public static let installedPlistPath = "/Library/LaunchDaemons/com.airvane.helper.plist"
+    public static let installedVersionPath = "/Library/PrivilegedHelperTools/com.airvane.helper.version"
     public static let helperVersion = 2
-    public static let allowedClientBundleIdentifier = "com.clashbar"
+    public static let allowedClientBundleIdentifier = "com.airvane"
     public static let allowedClientRequirement = "identifier \"\(allowedClientBundleIdentifier)\""
 }
 

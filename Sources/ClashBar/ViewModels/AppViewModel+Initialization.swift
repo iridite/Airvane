@@ -105,8 +105,30 @@ extension AppViewModel {
 }
 
 extension AppViewModel {
+    static func migrateLegacyPreferencesIfNeeded(defaults: UserDefaults = .standard) {
+        let migrationFlag = "airvane.migration.legacy_clashbar_defaults.v1"
+        guard !defaults.bool(forKey: migrationFlag) else { return }
+        defer { defaults.set(true, forKey: migrationFlag) }
+
+        guard let legacyDefaults = UserDefaults(suiteName: "com.clashbar") else { return }
+        let legacyDict = legacyDefaults.dictionaryRepresentation()
+        for (key, value) in legacyDict where key.hasPrefix("clashbar.") {
+            guard defaults.object(forKey: key) == nil else { continue }
+            if key == "clashbar.last.success.config.path", let path = value as? String {
+                let migratedPath = path.replacingOccurrences(
+                    of: "/Library/Application Support/clashbar/",
+                    with: "/Library/Application Support/airvane/")
+                defaults.set(migratedPath, forKey: key)
+            } else {
+                defaults.set(value, forKey: key)
+            }
+        }
+    }
+
     static func resolveBundledMihomoCoreFlag() -> Bool {
-        guard let value = Bundle.main.object(forInfoDictionaryKey: "ClashBarBundlesMihomoCore") else {
+        let value = Bundle.main.object(forInfoDictionaryKey: "AirvaneBundlesMihomoCore")
+            ?? Bundle.main.object(forInfoDictionaryKey: "ClashBarBundlesMihomoCore")
+        guard let value else {
             return true
         }
 

@@ -7,7 +7,7 @@ DIST_DIR := $(ROOT_DIR)/dist
 SWIFTPM_DIR := $(ROOT_DIR)/.swiftpm
 PACKAGES_DIR := $(ROOT_DIR)/Packages
 
-APP_NAME ?= MihomoBar
+APP_NAME ?= Airvane
 APP_VERSION ?= 0.1.0
 BUILD_NUMBER ?= 1
 TARGET_ARCH ?=
@@ -21,7 +21,7 @@ STRIP_BINARIES ?= 1
 
 help:
 	@printf "%s\n" \
-		"MihomoBar Makefile" \
+		"Airvane Makefile" \
 		"" \
 		"Targets:" \
 		"  make build        Build dist/$(APP_NAME).app (default: no core)" \

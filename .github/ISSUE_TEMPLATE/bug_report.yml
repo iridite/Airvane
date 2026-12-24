@@ -19,7 +19,7 @@ body:
           required: true
         - label: 我已执行 `Restart` 清理运行状态后，重新验证问题仍然存在。
           required: true
-        - label: 我已在 `Logs` 页面将 `log-level` 调整为 `DEBUG`，并提供了 `~/Library/Application Support/clashbar/logs` 下的完整日志。
+        - label: 我已在 `Logs` 页面将 `log-level` 调整为 `DEBUG`，并提供了 `~/Library/Application Support/airvane/logs` 下的完整日志。
           required: true
         - label: 我理解：未附上完整日志的 Issue 将被无条件关闭，不作任何回复。
           required: true

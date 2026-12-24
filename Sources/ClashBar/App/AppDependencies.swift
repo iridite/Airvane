@@ -16,7 +16,9 @@ struct AppDependencies {
     let mihomoLogStore: AppLogStore
 
     static var live: AppDependencies {
+        AppViewModel.migrateLegacyPreferencesIfNeeded()
         let workingDirectoryManager = WorkingDirectoryManager()
+        workingDirectoryManager.migrateFromLegacyDirectoryIfNeeded()
         let processManager = MihomoProcessManager(workingDirectoryManager: workingDirectoryManager)
         let configManager = ConfigDirectoryManager(workingDirectoryManager: workingDirectoryManager)
         let configService = ConfigService(
@@ -28,7 +30,7 @@ struct AppDependencies {
             httpMaximumConnectionsPerHost: 4))
         let clashbarLogStore = AppLogStore(
             logFileURL: workingDirectoryManager.logsDirectoryURL.appendingPathComponent(
-                "clashbar.log",
+                "airvane.log",
                 isDirectory: false))
         let mihomoLogStore = AppLogStore(
             logFileURL: workingDirectoryManager.logsDirectoryURL.appendingPathComponent(

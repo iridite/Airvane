@@ -524,6 +524,7 @@ final class AppViewModel: ObservableObject {
         self.clashbarLogFileURL = dependencies.clashbarLogStore.logFileURL
         self.mihomoLogFileURL = dependencies.mihomoLogStore.logFileURL
         self.bundlesMihomoCore = Self.resolveBundledMihomoCoreFlag()
+        Self.migrateLegacyPreferencesIfNeeded(defaults: self.defaults)
         self.uiLanguage = loadPersistedUILanguage()
         self.appearanceMode = loadPersistedAppearanceMode()
         applyAppAppearance()

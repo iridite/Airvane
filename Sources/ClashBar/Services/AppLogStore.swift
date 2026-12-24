@@ -20,7 +20,7 @@ final class AppLogStore: @unchecked Sendable {
         self.logFileURL = logFileURL
         self.rotationPolicy = rotationPolicy
         self.ioQueue = DispatchQueue(
-            label: "com.clashbar.log.\(logFileURL.lastPathComponent)",
+            label: "com.airvane.log.\(logFileURL.lastPathComponent)",
             qos: .utility)
 
         let formatter = DateFormatter()

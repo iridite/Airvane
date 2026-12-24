@@ -2,8 +2,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APP_NAME="${APP_NAME:-MihomoBar}"
-BUNDLE_ID="${BUNDLE_ID:-com.clashbar}"
+APP_NAME="${APP_NAME:-Airvane}"
+BUNDLE_ID="${BUNDLE_ID:-com.airvane}"
 APP_VERSION="${APP_VERSION:-0.1.0}"
 BUILD_NUMBER="${BUILD_NUMBER:-1}"
 TARGET_ARCH="${TARGET_ARCH:-}"
@@ -16,7 +16,7 @@ REQUIRE_MIHOMO_BINARY="${REQUIRE_MIHOMO_BINARY:-1}"
 BUNDLE_MIHOMO_BINARY="${BUNDLE_MIHOMO_BINARY:-1}"
 
 APP="$ROOT/dist/${APP_NAME}.app"
-HELPER_LABEL="com.clashbar.helper"
+HELPER_LABEL="com.airvane.helper"
 HELPER_PLIST_SOURCE="$ROOT/Sources/ProxyHelper/LaunchDaemons/${HELPER_LABEL}.plist"
 
 cd "$ROOT"
@@ -201,8 +201,8 @@ mkdir -p \
   "$APP/Contents/Library/HelperTools" \
   "$APP/Contents/Library/LaunchDaemons"
 
-cp "$BIN" "$APP/Contents/MacOS/ClashBar"
-chmod +x "$APP/Contents/MacOS/ClashBar"
+cp "$BIN" "$APP/Contents/MacOS/${APP_NAME}"
+chmod +x "$APP/Contents/MacOS/${APP_NAME}"
 
 rm -rf "$APP/Contents/Resources/ClashBar_ClashBar.bundle"
 cp -R "$RESOURCE_BUNDLE" "$APP/Contents/Resources/ClashBar_ClashBar.bundle"
@@ -241,9 +241,9 @@ cp "$HELPER_BIN" "$APP/Contents/Library/HelperTools/$HELPER_LABEL"
 chmod +x "$APP/Contents/Library/HelperTools/$HELPER_LABEL"
 cp "$HELPER_PLIST_SOURCE" "$APP/Contents/Library/LaunchDaemons/${HELPER_LABEL}.plist"
 
-print_artifact_size "Main binary before strip" "$APP/Contents/MacOS/ClashBar"
+print_artifact_size "Main binary before strip" "$APP/Contents/MacOS/${APP_NAME}"
 print_artifact_size "Helper binary before strip" "$APP/Contents/Library/HelperTools/$HELPER_LABEL"
-strip_binary_if_enabled "Main binary" "$APP/Contents/MacOS/ClashBar"
+strip_binary_if_enabled "Main binary" "$APP/Contents/MacOS/${APP_NAME}"
 strip_binary_if_enabled "Helper binary" "$APP/Contents/Library/HelperTools/$HELPER_LABEL"
 
 ICON_PLIST_ENTRY=""
@@ -266,14 +266,14 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>${APP_NAME}</string>
 <key>CFBundleDisplayName</key><string>${APP_NAME}</string>
-<key>CFBundleExecutable</key><string>ClashBar</string>
+<key>CFBundleExecutable</key><string>${APP_NAME}</string>
 <key>CFBundleIdentifier</key><string>${BUNDLE_ID}</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>${APP_VERSION}</string>
 <key>CFBundleVersion</key><string>${BUILD_NUMBER}</string>
 $ICON_PLIST_ENTRY
-<key>ClashBarBundlesMihomoCore</key>${BUNDLES_MIHOMO_CORE_PLIST_VALUE}
-<key>NSLocationWhenInUseUsageDescription</key><string>MihomoBar uses your current Wi-Fi name to switch proxy config profiles automatically.</string>
+<key>AirvaneBundlesMihomoCore</key>${BUNDLES_MIHOMO_CORE_PLIST_VALUE}
+<key>NSLocationWhenInUseUsageDescription</key><string>Airvane uses your current Wi-Fi name to switch proxy config profiles automatically.</string>
 <key>NSAppTransportSecurity</key>
 <dict>
 <key>NSAllowsArbitraryLoads</key><true/>
