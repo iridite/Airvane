@@ -171,7 +171,7 @@ jobs:
             dmg_suffix: intel-no-core
             artifact_name: dmg-x86_64-no-core
             bundle_mihomo_binary: '0'
-    runs-on: macos-15
+    runs-on: macos-26
     permissions:
       contents: read
     steps:
@@ -264,6 +264,7 @@ jobs:
             dist/*.dmg.sha256
 
   update-formula:
+    if: github.repository == 'Sitoi/ClashBar'
     runs-on: ubuntu-latest
     needs: [prepare-version, release]
     permissions:
