@@ -128,7 +128,7 @@ enum Endpoint {
         case let .closeConnection(id): "/connections/\(id.urlPathSegmentEscaped)"
         case .flushFakeIPCache: "/cache/fakeip/flush"
         case .flushDNSCache: "/cache/dns/flush"
-        case .triggerGC: "/gc"
+        case .triggerGC: "/debug/gc"
         case .restartCore: "/restart"
         case .upgradeCore: "/upgrade"
         case .upgradeGeo: "/upgrade/geo"

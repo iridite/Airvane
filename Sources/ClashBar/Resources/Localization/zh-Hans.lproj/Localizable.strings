@@ -456,3 +456,4 @@
 "log.action_name.upgrade_ui" = "更新 WebUI";
 "log.action_name.restart_remote_core" = "重启远程内核";
 "app.memoryguard.gc_triggered" = "内存守护：内存占用持续超过 %d MB，先执行内核垃圾回收";
+"log.core_gc.requires_debug" = "内核内存回收（/debug/gc）仅在 mihomo 以 debug 日志级别启动时可用。";

@@ -22,6 +22,7 @@ struct MemoryGuardEngine: Equatable {
         var belowThresholdStreak = 0
         var consecutiveRestarts = 0
         var cooldownUntil: TimeInterval = 0
+        var gcSupported = true
         var gcAttemptedForCurrentSpike = false
         var gcGraceUntil: TimeInterval = 0
         var tripped = false
@@ -29,6 +30,12 @@ struct MemoryGuardEngine: Equatable {
 
     let thresholdBytes: Int64
     var state = State()
+
+    mutating func markGCUnsupported() {
+        self.state.gcSupported = false
+        self.state.gcAttemptedForCurrentSpike = false
+        self.state.gcGraceUntil = 0
+    }
 
     mutating func ingest(_ bytes: Int64, now: TimeInterval) -> Decision {
         guard !self.state.tripped, self.thresholdBytes > 0 else { return .none }
@@ -42,7 +49,7 @@ struct MemoryGuardEngine: Equatable {
                   now >= self.state.cooldownUntil
             else { return .none }
 
-            if !self.state.gcAttemptedForCurrentSpike {
+            if self.state.gcSupported, !self.state.gcAttemptedForCurrentSpike {
                 self.state.gcAttemptedForCurrentSpike = true
                 self.state.gcGraceUntil = now + Self.gcGracePeriod
                 self.state.overThresholdStreak = 0
@@ -109,7 +116,11 @@ extension AppViewModel {
             let mb = self.memoryGuardThresholdMB
             self.appendLog(level: "info", message: self.tr("app.memoryguard.gc_triggered", mb))
             Task { [weak self] in
-                await self?.triggerCoreGC(silent: true)
+                guard let self else { return }
+                let result = await self.triggerCoreGC(silent: true)
+                if result == .unsupported {
+                    self.memoryGuardEngine?.markGCUnsupported()
+                }
             }
         case .restart:
             let mb = self.memoryGuardThresholdMB

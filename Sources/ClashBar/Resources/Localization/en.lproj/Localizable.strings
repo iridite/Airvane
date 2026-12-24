@@ -456,3 +456,4 @@
 "log.action_name.upgrade_ui" = "Update WebUI";
 "log.action_name.restart_remote_core" = "Restart remote core";
 "app.memoryguard.gc_triggered" = "Memory Guard: usage exceeded %d MB, running Go GC before restarting.";
+"log.core_gc.requires_debug" = "Core memory GC (/debug/gc) is only enabled when mihomo starts with log-level: debug.";

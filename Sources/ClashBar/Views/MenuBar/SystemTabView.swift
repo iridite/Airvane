@@ -613,51 +613,58 @@ struct SystemTabView: TranslatingView {
                         .controlSize(.small)
                     }
 
-                    HStack(spacing: T.space6) {
-                        Button {
-                            Task { await self.appViewModel.triggerCoreGC() }
-                        } label: {
-                            HStack(spacing: T.space4) {
-                                if self.appViewModel.isCoreGCInFlight {
-                                    ProgressView()
-                                        .controlSize(.mini)
-                                        .frame(width: 14, height: 14)
-                                } else {
-                                    Image(systemName: "memorychip")
-                                }
-                                Text(self.tr("ui.action.trigger_gc"))
-                                    .lineLimit(1)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .center)
-                        }
-                        .appBorderedButtonStyle()
-                        .controlSize(.small)
-                        .disabled(!self.maintenanceActionEnabled || self.appViewModel.isCoreGCInFlight)
-                        .opacity((self.maintenanceActionEnabled && !self.appViewModel.isCoreGCInFlight) ? 1 : 0.62)
-
-                        if self.appViewModel.hasConfiguredExternalUI {
-                            Button {
-                                Task { await self.appViewModel.upgradeExternalUI() }
-                            } label: {
-                                HStack(spacing: T.space4) {
-                                    if self.appViewModel.isExternalUIUpgradeInFlight {
-                                        ProgressView()
-                                            .controlSize(.mini)
-                                            .frame(width: 14, height: 14)
-                                    } else {
-                                        Image(systemName: "safari")
+                    let showDebugGC = self.appViewModel.logLevel.caseInsensitiveCompare("debug") == .orderedSame
+                    let showUpgradeUI = self.appViewModel.hasConfiguredExternalUI
+                    if showDebugGC || showUpgradeUI {
+                        HStack(spacing: T.space6) {
+                            if showDebugGC {
+                                Button {
+                                    Task { await self.appViewModel.triggerCoreGC() }
+                                } label: {
+                                    HStack(spacing: T.space4) {
+                                        if self.appViewModel.isCoreGCInFlight {
+                                            ProgressView()
+                                                .controlSize(.mini)
+                                                .frame(width: 14, height: 14)
+                                        } else {
+                                            Image(systemName: "memorychip")
+                                        }
+                                        Text(self.tr("ui.action.trigger_gc"))
+                                            .lineLimit(1)
                                     }
-                                    Text(self.tr("ui.action.upgrade_ui"))
-                                        .lineLimit(1)
+                                    .frame(maxWidth: .infinity, alignment: .center)
                                 }
-                                .frame(maxWidth: .infinity, alignment: .center)
+                                .appBorderedButtonStyle()
+                                .controlSize(.small)
+                                .disabled(!self.maintenanceActionEnabled || self.appViewModel.isCoreGCInFlight)
+                                .opacity(
+                                    (self.maintenanceActionEnabled && !self.appViewModel.isCoreGCInFlight) ? 1 : 0.62)
                             }
-                            .appBorderedButtonStyle()
-                            .controlSize(.small)
-                            .disabled(!self.maintenanceActionEnabled || self.appViewModel.isExternalUIUpgradeInFlight)
-                            .opacity(
-                                (self.maintenanceActionEnabled && !self.appViewModel.isExternalUIUpgradeInFlight)
-                                    ? 1 : 0.62)
+
+                            if showUpgradeUI {
+                                Button {
+                                    Task { await self.appViewModel.upgradeExternalUI() }
+                                } label: {
+                                    HStack(spacing: T.space4) {
+                                        if self.appViewModel.isExternalUIUpgradeInFlight {
+                                            ProgressView()
+                                                .controlSize(.mini)
+                                                .frame(width: 14, height: 14)
+                                        } else {
+                                            Image(systemName: "safari")
+                                        }
+                                        Text(self.tr("ui.action.upgrade_ui"))
+                                            .lineLimit(1)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .center)
+                                }
+                                .appBorderedButtonStyle()
+                                .controlSize(.small)
+                                .disabled(!self.maintenanceActionEnabled || self.appViewModel.isExternalUIUpgradeInFlight)
+                                .opacity(
+                                    (self.maintenanceActionEnabled && !self.appViewModel.isExternalUIUpgradeInFlight)
+                                        ? 1 : 0.62)
+                            }
                         }
                     }
 

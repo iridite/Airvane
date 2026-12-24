@@ -71,25 +71,35 @@ extension AppViewModel {
         }
     }
 
-    func triggerCoreGC(silent: Bool = false) async {
-        guard !self.isCoreGCInFlight else { return }
+    enum CoreGCResult {
+        case succeeded
+        case unsupported
+        case failed
+    }
+
+    @discardableResult
+    func triggerCoreGC(silent: Bool = false) async -> CoreGCResult {
+        guard !self.isCoreGCInFlight else { return .failed }
         self.isCoreGCInFlight = true
         defer { self.isCoreGCInFlight = false }
 
-        if silent {
-            do {
-                ensureAPIClient()
-                try await self.clientOrThrow().requestNoResponse(.triggerGC)
-            } catch {
-                self.appendLog(
-                    level: "warning",
-                    message: tr("log.action.failed", tr("log.action_name.trigger_gc"), error.localizedDescription))
-            }
-            return
-        }
-
-        await runNoResponseAction(tr("log.action_name.trigger_gc")) {
+        do {
+            ensureAPIClient()
             try await self.clientOrThrow().requestNoResponse(.triggerGC)
+            if !silent {
+                self.appendLog(level: "info", message: tr("log.action.success", tr("log.action_name.trigger_gc")))
+            }
+            return .succeeded
+        } catch APIError.statusCode(404, _) {
+            if !silent {
+                self.appendLog(level: "warning", message: tr("log.core_gc.requires_debug"))
+            }
+            return .unsupported
+        } catch {
+            self.appendLog(
+                level: silent ? "warning" : "error",
+                message: tr("log.action.failed", tr("log.action_name.trigger_gc"), error.localizedDescription))
+            return .failed
         }
     }
 
