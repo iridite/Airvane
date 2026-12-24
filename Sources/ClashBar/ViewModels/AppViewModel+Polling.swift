@@ -34,13 +34,14 @@ extension AppViewModel {
         Task { [weak self] in
             guard let self else { return }
             while !Task.isCancelled {
-                await operation(self)
                 do {
                     let interval = max(1_000_000_000, intervalProvider(self))
                     try await Task.sleep(nanoseconds: interval)
                 } catch {
                     return
                 }
+                guard !Task.isCancelled else { return }
+                await operation(self)
             }
         }
     }
@@ -157,11 +158,15 @@ extension AppViewModel {
 
     func setActiveMenuTab(_ tab: RootTab) {
         let changed = activeMenuTab != tab
-        activeMenuTab = tab
+        if changed {
+            activeMenuTab = tab
+        }
         self.updateDataAcquisitionPolicy()
 
         guard changed else { return }
-        self.scheduleRefreshForActivatedTab(tab)
+        if self.isPanelPresented {
+            self.scheduleRefreshForActivatedTab(tab)
+        }
     }
 
     private func scheduleRefreshForActivatedTab(_ tab: RootTab) {
@@ -289,7 +294,9 @@ extension AppViewModel {
                     proxyGroupsTask,
                     providersTask)
 
-                self.version = versionInfo.version
+                if self.version != versionInfo.version {
+                    self.version = versionInfo.version
+                }
                 self.applyRuntimeConfigSnapshot(configSnapshot)
                 self.noteProxyProvidersAPIAvailability(error: providersResult.error)
                 self.applyProxyGroupsResponse(
@@ -297,7 +304,9 @@ extension AppViewModel {
                     proxyProviders: providersResult.providers)
             } else {
                 let (versionInfo, configSnapshot) = try await (versionTask, configTask)
-                self.version = versionInfo.version
+                if self.version != versionInfo.version {
+                    self.version = versionInfo.version
+                }
                 self.applyRuntimeConfigSnapshot(configSnapshot)
             }
         }
@@ -312,18 +321,22 @@ extension AppViewModel {
 
     private func applyRuntimeConfigSnapshot(_ config: ConfigSnapshot) {
         let remoteMode = normalizeMode(config.mode)
-        if let remoteMode {
-            currentMode = remoteMode
+        if let remoteMode, self.currentMode != remoteMode {
+            self.currentMode = remoteMode
         }
-        logLevel = config.logLevel ?? logLevel
+        if let incomingLogLevel = config.logLevel, self.logLevel != incomingLogLevel {
+            self.logLevel = incomingLogLevel
+        }
 
-        port = config.port
-        socksPort = config.socksPort
-        redirPort = config.redirPort
-        tproxyPort = config.tproxyPort
-        mixedPort = config.mixedPort ?? 0
+        if self.port != config.port { self.port = config.port }
+        if self.socksPort != config.socksPort { self.socksPort = config.socksPort }
+        if self.redirPort != config.redirPort { self.redirPort = config.redirPort }
+        if self.tproxyPort != config.tproxyPort { self.tproxyPort = config.tproxyPort }
+        let nextMixedPort = config.mixedPort ?? 0
+        if self.mixedPort != nextMixedPort { self.mixedPort = nextMixedPort }
 
-        tunStack = config.tun?.stack?.trimmedNonEmpty ?? tunStack
+        let nextTunStack = config.tun?.stack?.trimmedNonEmpty ?? self.tunStack
+        if self.tunStack != nextTunStack { self.tunStack = nextTunStack }
 
         if !self.isRemoteTarget, let externalController = config.externalController {
             applyExternalControllerFromConfig(externalController)
@@ -371,18 +384,10 @@ extension AppViewModel {
     }
 
     private func releasePanelCachedData() {
-        connectionsStore.connectionsCount = 0
-        connectionsStore.connections.removeAll(keepingCapacity: false)
-
+        connectionsStore.reset()
         memory = MemorySnapshot(inuse: 0)
-
         groupLatencyLoading.removeAll(keepingCapacity: false)
         proxyLatencyTesting.removeAll(keepingCapacity: false)
-
-        providerRuleCount = 0
-        rulesCount = 0
-        ruleProviders.removeAll(keepingCapacity: false)
-        ruleItems.removeAll(keepingCapacity: false)
     }
 
     func appendTrafficHistory(up: Int64, down: Int64) {
@@ -528,13 +533,19 @@ extension AppViewModel {
             guard let newNow = group.now?.trimmedNonEmpty else { continue }
             nextObservedNow[group.name] = newNow
             let loweredType = (group.type ?? "").lowercased()
-            let isAutoGroup = loweredType == "fallback" || loweredType == "urltest" || loweredType == "url-test"
-            if isAutoGroup,
-               let oldNow = self.lastObservedGroupNow[group.name],
+            let isFallbackGroup = loweredType == "fallback"
+            let isURLTestGroup = loweredType == "urltest" || loweredType == "url-test"
+            if let oldNow = self.lastObservedGroupNow[group.name],
                !oldNow.isEmpty,
                oldNow != newNow
             {
-                failoverSwitches.append((group: group.name, oldNow: oldNow))
+                // Always disconnect stale connections on fallback failover; for url-test groups,
+                // only disconnect when the previous node actually failed (latest delay == 0)
+                // so healthy latency fluctuations do not interrupt live sessions.
+                let oldNodeFailed = (delaySamples[oldNow]?.last ?? self.proxyDelaySamples[oldNow]?.last) == 0
+                if isFallbackGroup || (isURLTestGroup && oldNodeFailed) {
+                    failoverSwitches.append((group: group.name, oldNow: oldNow))
+                }
             }
         }
         self.lastObservedGroupNow = nextObservedNow

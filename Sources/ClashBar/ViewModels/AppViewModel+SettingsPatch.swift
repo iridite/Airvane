@@ -273,8 +273,10 @@ extension AppViewModel {
         fields: [(ReferenceWritableKeyPath<AppViewModel, Value>, KeyPath<EditableSettingsSnapshot, Value>)])
     {
         for (stateKeyPath, snapshotKeyPath) in fields {
-            guard self[keyPath: stateKeyPath] == previous[keyPath: snapshotKeyPath] else { continue }
-            self[keyPath: stateKeyPath] = incoming[keyPath: snapshotKeyPath]
+            let current = self[keyPath: stateKeyPath]
+            let next = incoming[keyPath: snapshotKeyPath]
+            guard current == previous[keyPath: snapshotKeyPath], current != next else { continue }
+            self[keyPath: stateKeyPath] = next
         }
     }
 }

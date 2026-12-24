@@ -127,10 +127,18 @@ extension AppViewModel {
         let previousReason = self.systemProxyHelperFailureReason
         let previousMessage = self.systemProxyHelperFailureMessage
 
-        self.systemProxyHelperInstalled = snapshot.helperInstalled
-        self.systemProxyHelperProcessRunning = snapshot.processRunning
-        self.systemProxyHelperFailureReason = snapshot.failureReason
-        self.systemProxyHelperFailureMessage = snapshot.rawMessage
+        if self.systemProxyHelperInstalled != snapshot.helperInstalled {
+            self.systemProxyHelperInstalled = snapshot.helperInstalled
+        }
+        if self.systemProxyHelperProcessRunning != snapshot.processRunning {
+            self.systemProxyHelperProcessRunning = snapshot.processRunning
+        }
+        if previousReason != snapshot.failureReason {
+            self.systemProxyHelperFailureReason = snapshot.failureReason
+        }
+        if previousMessage != snapshot.rawMessage {
+            self.systemProxyHelperFailureMessage = snapshot.rawMessage
+        }
 
         guard let failureReason = snapshot.failureReason else { return }
 

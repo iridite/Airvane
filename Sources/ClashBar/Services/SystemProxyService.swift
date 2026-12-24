@@ -140,7 +140,7 @@ struct SystemProxyService {
     }
 
     func readHelperHealthSnapshot() async -> SystemProxyHelperHealthSnapshot {
-        var processRunning = (try? self.isHelperProcessRunning()) ?? false
+        var processRunning = await (try? self.isHelperProcessRunningAsync()) ?? false
         guard ProxyHelperInstaller.installedHelperIsCurrent() else {
             var error: Error = SystemProxyServiceError.helperNotRegistered
             do {
@@ -297,7 +297,7 @@ struct SystemProxyService {
         }
 
         for attempt in 0..<self.helperLaunchRetryAttempts {
-            if try self.isHelperProcessRunning() {
+            if try await self.isHelperProcessRunningAsync() {
                 return true
             }
             if attempt < self.helperLaunchRetryAttempts - 1 {
@@ -325,6 +325,12 @@ struct SystemProxyService {
             return .success(value())
         }
         return .failure(SystemProxyServiceError.helperOperationFailed(message ?? "Unknown helper error."))
+    }
+
+    private func isHelperProcessRunningAsync() async throws -> Bool {
+        try await Task.detached(priority: .utility) {
+            try self.isHelperProcessRunning()
+        }.value
     }
 
     private func isHelperProcessRunning() throws -> Bool {
@@ -525,7 +531,7 @@ struct SystemProxyService {
         }
     }
 
-    func clearBlocking(timeout: TimeInterval = 2.0) {
+    func clearBlocking(timeout: TimeInterval = 0.35) {
         let semaphore = DispatchSemaphore(value: 0)
 
         DispatchQueue.global(qos: .userInitiated).async { [self] in

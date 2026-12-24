@@ -9,47 +9,77 @@ final class StatusItemContentView {
     private let textContainerWidth: CGFloat = 43
     private let textLineHeight: CGFloat = 11
 
-    private static let renderScales: [CGFloat] = [1, 2, 3]
+    private static let speedAttributes: [NSAttributedString.Key: Any] = {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .right
+        paragraph.lineBreakMode = .byTruncatingHead
+        return [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: MenuBarLayoutTokens.FontSize.statusBar, weight: .semibold),
+            .foregroundColor: NSColor.black,
+            .paragraphStyle: paragraph,
+        ]
+    }()
 
     private var currentDisplay: MenuBarDisplay?
+    private var cachedScale: CGFloat = 0
     private var cachedRunBrandStatusIconImage: NSImage?
     private var cachedSleepBrandStatusIconImage: NSImage?
     private var cachedTunBrandStatusIconImage: NSImage?
 
     private(set) var image: NSImage?
 
-    private var runBrandStatusIconImage: NSImage? {
+    private func invalidateIconCacheIfNeeded(for scale: CGFloat) {
+        guard self.cachedScale != scale else { return }
+        self.cachedScale = scale
+        self.cachedRunBrandStatusIconImage = nil
+        self.cachedSleepBrandStatusIconImage = nil
+        self.cachedTunBrandStatusIconImage = nil
+    }
+
+    private func runBrandStatusIconImage(scale: CGFloat) -> NSImage? {
+        self.invalidateIconCacheIfNeeded(for: scale)
         if let cached = self.cachedRunBrandStatusIconImage {
             return cached
         }
-        guard let img = Self.makeBrandStatusIconImage(source: BrandIcon.runImage, size: self.brandIconRenderSize)
+        guard let img = Self.makeBrandStatusIconImage(
+            source: BrandIcon.runImage,
+            size: self.brandIconRenderSize,
+            scale: scale)
         else { return nil }
         self.cachedRunBrandStatusIconImage = img
         return img
     }
 
-    private var sleepBrandStatusIconImage: NSImage? {
+    private func sleepBrandStatusIconImage(scale: CGFloat) -> NSImage? {
+        self.invalidateIconCacheIfNeeded(for: scale)
         if let cached = self.cachedSleepBrandStatusIconImage {
             return cached
         }
-        guard let img = Self.makeBrandStatusIconImage(source: BrandIcon.sleepImage, size: self.brandIconRenderSize)
+        guard let img = Self.makeBrandStatusIconImage(
+            source: BrandIcon.sleepImage,
+            size: self.brandIconRenderSize,
+            scale: scale)
         else { return nil }
         self.cachedSleepBrandStatusIconImage = img
         return img
     }
 
-    private var tunBrandStatusIconImage: NSImage? {
+    private func tunBrandStatusIconImage(scale: CGFloat) -> NSImage? {
+        self.invalidateIconCacheIfNeeded(for: scale)
         if let cached = self.cachedTunBrandStatusIconImage {
             return cached
         }
-        guard let img = Self.makeBrandStatusIconImage(source: BrandIcon.tunImage, size: self.brandIconRenderSize)
+        guard let img = Self.makeBrandStatusIconImage(
+            source: BrandIcon.tunImage,
+            size: self.brandIconRenderSize,
+            scale: scale)
         else { return nil }
         self.cachedTunBrandStatusIconImage = img
         return img
     }
 
     var usesBrandIcon: Bool {
-        self.runBrandStatusIconImage != nil || self.sleepBrandStatusIconImage != nil
+        BrandIcon.runImage != nil || BrandIcon.sleepImage != nil
     }
 
     var requiredWidth: CGFloat {
@@ -69,12 +99,13 @@ final class StatusItemContentView {
         }
     }
 
-    func apply(display: MenuBarDisplay) {
+    func apply(display: MenuBarDisplay, backingScaleFactor: CGFloat = 2.0) {
         self.currentDisplay = display
+        let scale = max(1.0, backingScaleFactor.rounded(.up))
 
         let iconImage: NSImage? = display.mode == .speedOnly
             ? nil
-            : self.iconImage(for: display)
+            : self.iconImage(for: display, scale: scale)
 
         let upLine = display.speedLines?.up ?? ""
         let downLine = display.speedLines?.down ?? ""
@@ -85,12 +116,15 @@ final class StatusItemContentView {
             upLine: showsSpeed ? upLine : "",
             downLine: showsSpeed ? downLine : "",
             showsIcon: display.mode != .speedOnly,
-            showsSpeed: showsSpeed)
+            showsSpeed: showsSpeed,
+            scale: scale)
     }
 
-    private func iconImage(for display: MenuBarDisplay) -> NSImage? {
+    private func iconImage(for display: MenuBarDisplay, scale: CGFloat) -> NSImage? {
         if let brandIcon = self.brandStatusIconImage(
-            isRunning: display.isRunning, isTunEnabled: display.isTunEnabled)
+            isRunning: display.isRunning,
+            isTunEnabled: display.isTunEnabled,
+            scale: scale)
         {
             return brandIcon
         }
@@ -100,11 +134,11 @@ final class StatusItemContentView {
         return image?.withSymbolConfiguration(config)
     }
 
-    private func brandStatusIconImage(isRunning: Bool, isTunEnabled: Bool) -> NSImage? {
-        guard isRunning else { return self.sleepBrandStatusIconImage }
+    private func brandStatusIconImage(isRunning: Bool, isTunEnabled: Bool, scale: CGFloat) -> NSImage? {
+        guard isRunning else { return self.sleepBrandStatusIconImage(scale: scale) }
         return isTunEnabled
-            ? (self.tunBrandStatusIconImage ?? self.runBrandStatusIconImage)
-            : self.runBrandStatusIconImage
+            ? (self.tunBrandStatusIconImage(scale: scale) ?? self.runBrandStatusIconImage(scale: scale))
+            : self.runBrandStatusIconImage(scale: scale)
     }
 
     private struct SpeedLayout {
@@ -118,7 +152,8 @@ final class StatusItemContentView {
         upLine: String,
         downLine: String,
         showsIcon: Bool,
-        showsSpeed: Bool) -> NSImage
+        showsSpeed: Bool,
+        scale: CGFloat) -> NSImage
     {
         let height = NSStatusBar.system.thickness
         let size = NSSize(width: self.requiredWidth, height: height)
@@ -126,13 +161,13 @@ final class StatusItemContentView {
         let speed = showsSpeed ? SpeedLayout(up: upLine, down: downLine, originX: textOriginX) : nil
 
         let composed = NSImage(size: size)
-        for scale in Self.renderScales {
-            guard let rep = self.makeRepresentation(
-                iconImage: showsIcon ? iconImage : nil,
-                speed: speed,
-                pointSize: size,
-                scale: scale)
-            else { continue }
+        composed.cacheMode = .never
+        if let rep = self.makeRepresentation(
+            iconImage: showsIcon ? iconImage : nil,
+            speed: speed,
+            pointSize: size,
+            scale: scale)
+        {
             composed.addRepresentation(rep)
         }
         composed.isTemplate = true
@@ -193,15 +228,6 @@ final class StatusItemContentView {
     }
 
     private func drawSpeedText(_ speed: SpeedLayout, pointSize: NSSize) {
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.alignment = .right
-        paragraph.lineBreakMode = .byTruncatingHead
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: MenuBarLayoutTokens.FontSize.statusBar, weight: .semibold),
-            .foregroundColor: NSColor.black,
-            .paragraphStyle: paragraph,
-        ]
-
         let stackHeight = self.textLineHeight * 2
         let stackOriginY = floor((pointSize.height - stackHeight) / 2)
         let upRect = CGRect(
@@ -215,8 +241,8 @@ final class StatusItemContentView {
             width: self.textContainerWidth,
             height: self.textLineHeight)
 
-        (speed.up as NSString).draw(in: upRect, withAttributes: attributes)
-        (speed.down as NSString).draw(in: downRect, withAttributes: attributes)
+        (speed.up as NSString).draw(in: upRect, withAttributes: Self.speedAttributes)
+        (speed.down as NSString).draw(in: downRect, withAttributes: Self.speedAttributes)
     }
 
     private static func aspectFitRect(imageSize: NSSize, in bounds: CGRect) -> CGRect {
@@ -231,21 +257,18 @@ final class StatusItemContentView {
             height: height)
     }
 
-    private static func makeBrandStatusIconImage(source: NSImage?, size: CGFloat) -> NSImage? {
+    private static func makeBrandStatusIconImage(source: NSImage?, size: CGFloat, scale: CGFloat) -> NSImage? {
         guard let source else { return nil }
         let targetSize = NSSize(width: size, height: size)
+        guard let representation = self.makeBrandStatusIconRepresentation(
+            source: source,
+            pointSize: targetSize,
+            scale: scale)
+        else { return nil }
+
         let rendered = NSImage(size: targetSize)
-
-        for scale in Self.renderScales {
-            guard let representation = self.makeBrandStatusIconRepresentation(
-                source: source,
-                pointSize: targetSize,
-                scale: scale)
-            else { continue }
-            rendered.addRepresentation(representation)
-        }
-
-        guard rendered.representations.isEmpty == false else { return nil }
+        rendered.cacheMode = .never
+        rendered.addRepresentation(representation)
         rendered.isTemplate = true
         return rendered
     }

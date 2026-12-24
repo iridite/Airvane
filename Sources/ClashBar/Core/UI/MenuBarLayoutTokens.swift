@@ -16,6 +16,8 @@ enum MenuBarLayoutTokens {
 
     static let compactRowHeight: CGFloat = 20
     static let rowHeight: CGFloat = 32
+    static let popoverNodeRowHeight: CGFloat = compactRowHeight + (space1 * 2)
+    static let proxyGroupPopoverMaxHeight: CGFloat = 520
 
     static let rowLeadingIcon: CGFloat = 16
 

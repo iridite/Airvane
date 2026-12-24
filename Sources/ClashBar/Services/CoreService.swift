@@ -187,6 +187,14 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
         try? self.resolveMihomoBinary()
     }
 
+    func detectedBinaryPathAsync() async -> String? {
+        await withCheckedContinuation { continuation in
+            self.validationQueue.async {
+                continuation.resume(returning: try? self.resolveMihomoBinary())
+            }
+        }
+    }
+
     var isRunning: Bool {
         self.lock.withLock {
             self.process?.isRunning == true
@@ -377,6 +385,35 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
         self.onLog?("[mihomo stop] force kill pid=\(running.processIdentifier)")
         _ = Darwin.kill(running.processIdentifier, SIGKILL)
         _ = self.waitForProcessExit(running, timeout: 1.0)
+        self.handleProcessTermination(running, code: running.terminationStatus)
+    }
+
+    func stopImmediately() {
+        let running: Process? = self.lock.withLock {
+            self.intentionalStop = true
+            return self.process
+        }
+
+        guard let running, running.isRunning else {
+            self.lock.withLock {
+                self.status = .stopped
+                self.intentionalStop = false
+                self.releasePipeHandlesLocked()
+            }
+            return
+        }
+
+        self.onLog?("[mihomo stop] terminate signal sent pid=\(running.processIdentifier)")
+        running.terminate()
+
+        if self.waitForProcessExit(running, timeout: 0.4) {
+            self.handleProcessTermination(running, code: running.terminationStatus)
+            return
+        }
+
+        self.onLog?("[mihomo stop] force kill pid=\(running.processIdentifier)")
+        _ = Darwin.kill(running.processIdentifier, SIGKILL)
+        _ = self.waitForProcessExit(running, timeout: 0.2)
         self.handleProcessTermination(running, code: running.terminationStatus)
     }
 

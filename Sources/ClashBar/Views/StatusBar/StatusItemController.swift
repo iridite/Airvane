@@ -26,8 +26,8 @@ private final class PassiveFloatingPanel: NSPanel {
 }
 
 private struct StatusItemPopoverRootView: View {
-    @ObservedObject var appViewModel: AppViewModel
-    @ObservedObject var popoverLayoutModel: PopoverLayoutModel
+    let appViewModel: AppViewModel
+    let popoverLayoutModel: PopoverLayoutModel
 
     var body: some View {
         MenuBarRootView()
@@ -220,9 +220,10 @@ final class StatusItemController: NSObject {
     private var pendingDisplay: MenuBarDisplay?
     private var pendingRenderKey: MenuBarDisplay?
     private var lastDisplayRefreshAt: Date = .distantPast
-    private var lastRenderedKey: MenuBarDisplay?
+    private var lastRenderedKey: (display: MenuBarDisplay, scale: CGFloat)?
     private var globalEventMonitor: Any?
     private var screenParametersObserver: Any?
+    private var backingPropertiesObserver: Any?
     private var lockedPanelOriginX: CGFloat?
     private var popoverHostingController: NSHostingController<StatusItemPopoverRootView>?
     private var bannerHostingController: NSHostingController<StatusItemBannerRootView>?
@@ -264,6 +265,7 @@ final class StatusItemController: NSObject {
         self.configurePanel()
         self.configureBannerPanel()
         self.configureStatusItem()
+        self.popoverLayoutModel.seedPanelHeight(for: appViewModel.activeMenuTab)
         self.bindSession()
         self.bindPopoverLayout()
         self.bindBanner()
@@ -286,7 +288,8 @@ final class StatusItemController: NSObject {
         self.bannerCancellable?.cancel()
         self.stopGlobalMonitor()
         self.stopObservingScreenParameters()
-        self.bannerPanel.orderOut(nil)
+        self.hideBanner()
+        self.popoverLayoutModel.flushMemory()
         self.unloadPopoverContent()
         self.viewModel.setPanelPresented(false)
         NSStatusBar.system.removeStatusItem(self.statusItem)
@@ -316,6 +319,7 @@ final class StatusItemController: NSObject {
     private func openPopover(relativeTo button: NSStatusBarButton) {
         self.ensurePopoverContent()
         self.refreshPopoverMaximumHeight()
+        self.popoverLayoutModel.seedPanelHeight(for: self.appViewModel.activeMenuTab)
         self.applyPopoverSize(
             preferredHeight: self.popoverLayoutModel.resolvedPanelHeight,
             preserveHorizontalPosition: false)
@@ -326,17 +330,23 @@ final class StatusItemController: NSObject {
         self.suppressPanelScrollIndicators()
         self.schedulePanelStabilizationPasses(for: button)
         self.startGlobalMonitor()
-        self.viewModel.setPanelPresented(true)
+        // Defer panel visibility notification (network fetch & @Published broadcasts) to the
+        // next runloop tick so it never competes with the initial frame paint.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.panel.isVisible else { return }
+            self.viewModel.setPanelPresented(true)
+        }
     }
 
     @objc
     private func closePopover(_ sender: Any?) {
+        SideAttachedPopoverRegistry.closeActiveIfNeeded()
         self.panel.orderOut(sender)
         self.lockedPanelOriginX = nil
         self.panelStabilizationTask?.cancel()
         self.panelStabilizationTask = nil
         self.stopGlobalMonitor()
-        self.unloadPopoverContent()
+        self.popoverLayoutModel.flushMemory()
         self.viewModel.setPanelPresented(false)
     }
 
@@ -368,13 +378,14 @@ final class StatusItemController: NSObject {
     private func ensurePopoverContent() {
         if self.popoverHostingController == nil {
             let hc = NSHostingController(rootView: self.popoverRootView)
-            hc.sizingOptions = [.standardBounds]
+            // The controller owns the window frame; prevent SwiftUI from fighting setFrame on tab switches.
+            hc.sizingOptions = []
             self.popoverHostingController = hc
-        } else {
-            self.popoverHostingController?.rootView = self.popoverRootView
+            self.panel.contentViewController = hc
+            self.suppressPanelScrollIndicators()
+        } else if self.panel.contentViewController !== self.popoverHostingController {
+            self.panel.contentViewController = self.popoverHostingController
         }
-        self.panel.contentViewController = self.popoverHostingController
-        self.suppressPanelScrollIndicators()
     }
 
     private func unloadPopoverContent() {
@@ -447,7 +458,8 @@ final class StatusItemController: NSObject {
 
     private func scheduleRefresh(display: MenuBarDisplay) {
         let renderKey = self.renderKey(for: display)
-        guard renderKey != self.lastRenderedKey else { return }
+        guard renderKey != self.lastRenderedKey?.display || self.statusItemBackingScale != self.lastRenderedKey?.scale
+        else { return }
         self.pendingDisplay = display
         self.pendingRenderKey = renderKey
         self.flushScheduledRefreshIfNeeded()
@@ -464,15 +476,25 @@ final class StatusItemController: NSObject {
     }
 
     private func refreshDisplay(_ display: MenuBarDisplay, renderKey: MenuBarDisplay) {
-        guard renderKey != self.lastRenderedKey else { return }
+        let scale = self.statusItemBackingScale
+        guard renderKey != self.lastRenderedKey?.display || scale != self.lastRenderedKey?.scale else { return }
 
-        self.statusContentView.apply(display: display)
+        self.lastRenderedKey = (renderKey, scale)
+        self.statusContentView.apply(display: display, backingScaleFactor: scale)
         self.statusItem.button?.image = self.statusContentView.image
         let requiredWidth = self.statusContentView.requiredWidth
         if abs(self.statusItem.length - requiredWidth) > 0.5 {
             self.statusItem.length = requiredWidth
         }
-        self.lastRenderedKey = renderKey
+    }
+
+    private var statusItemBackingScale: CGFloat {
+        self.statusItem.button?.window?.screen?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
+    }
+
+    private func refreshDisplayForBackingScaleChange() {
+        guard self.statusItemBackingScale != self.lastRenderedKey?.scale else { return }
+        self.refreshDisplayNow()
     }
 
     private func flushScheduledRefreshIfNeeded() {
@@ -531,12 +553,21 @@ final class StatusItemController: NSObject {
         self.globalEventMonitor = NSEvent.addGlobalMonitorForEvents(matching: [
             .leftMouseDown,
             .rightMouseDown,
-        ]) { [weak self] _ in
+        ]) { [weak self] event in
+            let clickLocation = NSEvent.mouseLocation
+            let isLeftMouseDown = event.type == .leftMouseDown
             DispatchQueue.main.async {
-                guard let self else { return }
-                if !self.appViewModel.isPinned {
-                    self.closePopover(nil)
+                guard let self, self.panel.isVisible, !self.appViewModel.isPinned else { return }
+                // Let the status item handle its own mouse-up toggle instead of closing on mouse-down
+                // and immediately reopening on mouse-up.
+                if isLeftMouseDown,
+                   let anchor = self.resolvedStatusItemAnchorContext(for: self.statusItem.button),
+                   anchor.anchorFrameOnScreen.contains(clickLocation)
+                {
+                    return
                 }
+                guard !self.panel.frame.contains(clickLocation) else { return }
+                self.closePopover(nil)
             }
         }
     }
@@ -548,21 +579,41 @@ final class StatusItemController: NSObject {
     }
 
     private func observeScreenParameterChanges() {
-        self.screenParametersObserver = NotificationCenter.default.addObserver(
+        let center = NotificationCenter.default
+        self.screenParametersObserver = center.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
             object: nil,
             queue: .main)
         { [weak self] _ in
             Task { @MainActor in
                 self?.refreshPopoverMaximumHeight()
+                self?.refreshDisplayForBackingScaleChange()
+            }
+        }
+
+        self.backingPropertiesObserver = center.addObserver(
+            forName: NSWindow.didChangeBackingPropertiesNotification,
+            object: nil,
+            queue: .main)
+        { [weak self] notification in
+            guard let window = notification.object as? NSWindow else { return }
+            MainActor.assumeIsolated {
+                guard let self, window === self.statusItem.button?.window else { return }
+                self.refreshDisplayForBackingScaleChange()
             }
         }
     }
 
     private func stopObservingScreenParameters() {
-        guard let screenParametersObserver else { return }
-        NotificationCenter.default.removeObserver(screenParametersObserver)
+        let center = NotificationCenter.default
+        if let screenParametersObserver {
+            center.removeObserver(screenParametersObserver)
+        }
+        if let backingPropertiesObserver {
+            center.removeObserver(backingPropertiesObserver)
+        }
         self.screenParametersObserver = nil
+        self.backingPropertiesObserver = nil
     }
 
     private func refreshPopoverMaximumHeight() {
@@ -608,8 +659,12 @@ final class StatusItemController: NSObject {
     private func schedulePanelStabilizationPasses(for button: NSStatusBarButton) {
         self.panelStabilizationTask?.cancel()
         self.panelStabilizationTask = Task { @MainActor [weak self, weak button] in
-            for pass in 0..<11 {
-                try? await Task.sleep(nanoseconds: pass == 0 ? 16_000_000 : 40_000_000)
+            for pass in 0..<3 {
+                do {
+                    try await Task.sleep(nanoseconds: pass == 0 ? 16_000_000 : 40_000_000)
+                } catch {
+                    return
+                }
 
                 guard
                     let self,
@@ -619,12 +674,15 @@ final class StatusItemController: NSObject {
                     return
                 }
 
-                if pass < 3 {
+                if pass < 2 {
                     self.refreshPopoverMaximumHeight()
                     self.placePanelRelativeToStatusButton(button, preserveHorizontalPosition: true)
                 }
 
                 self.suppressPanelScrollIndicators()
+                if pass == 2 {
+                    self.popoverLayoutModel.flushMemory()
+                }
             }
         }
     }
@@ -705,27 +763,33 @@ final class StatusItemController: NSObject {
         self.bannerDismissTask?.cancel()
         self.bannerDismissTask = nil
 
-        guard self.bannerPanel.isVisible else { return }
+        guard self.bannerPanel.isVisible || self.bannerHostingController != nil else { return }
         let hideBannerIfStillInactive = { [weak self] in
             guard let self, self.appViewModel.statusItemBanner == nil else { return }
-            self.bannerPanel.orderOut(nil)
-            self.bannerPanel.alphaValue = 0
+            self.hideBanner()
         }
 
-        guard animated else {
+        guard animated, self.bannerPanel.isVisible else {
             hideBannerIfStillInactive()
             return
         }
 
         let animationDuration = 0.16
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.16
+            context.duration = animationDuration
             context.timingFunction = CAMediaTimingFunction(name: .easeIn)
             self.bannerPanel.animator().alphaValue = 0
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + animationDuration) {
             hideBannerIfStillInactive()
         }
+    }
+
+    private func hideBanner() {
+        self.bannerPanel.orderOut(nil)
+        self.bannerPanel.alphaValue = 0
+        self.bannerPanel.contentViewController = nil
+        self.bannerHostingController = nil
     }
 
     private func ensureBannerContent(_ banner: StatusItemBanner) {

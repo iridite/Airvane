@@ -34,126 +34,19 @@ extension ProxyTabView {
             } else if !isProxyProvidersCollapsed {
                 VStack(spacing: T.space2) {
                     ForEach(providers, id: \.self) { name in
-                        self.proxyProviderRow(name: name, detail: proxyStore.proxyProvidersDetail[name])
+                        ProxyProviderRowView(
+                            name: name,
+                            detail: proxyStore.proxyProvidersDetail[name],
+                            language: language,
+                            isUpdating: proxyStore.providerUpdating.contains(name),
+                            refreshLabel: tr("ui.action.refresh"))
+                        {
+                            Task { await appViewModel.updateProxyProvider(name: name) }
+                        }
                     }
                 }
             }
         }
-    }
-
-    func proxyProviderRow(name: String, detail: ProviderDetail?) -> some View {
-        let nodeCount = detail?.proxies?.count ?? 0
-        let updatedText = ValueFormatter.relativeTime(from: detail?.updatedAt, language: language)
-        let expireSeconds = detail?.subscriptionInfo?.expire
-        let expireText = ValueFormatter.daysUntilExpiryShort(from: expireSeconds, language: language)
-        let expireColor: Color = expireSeconds == 0 ? nativeSecondaryLabel : nativeWarning
-        let upload = detail?.subscriptionInfo?.upload
-        let download = detail?.subscriptionInfo?.download
-        let total = detail?.subscriptionInfo?.total
-        let usedRatio: Double? = {
-            guard let total, total > 0, let upload, let download else { return nil }
-            let used = upload + download
-            return min(max(Double(used) / Double(total), 0), 1)
-        }()
-        let rowHorizontalPadding = T.space4
-        let isUpdating = proxyStore.providerUpdating.contains(name)
-        let hovered = hoveredProviderName == name
-        let updateTimeWidth: CGFloat = 44
-
-        let hasSubscription = detail?.subscriptionInfo != nil
-
-        return VStack(alignment: .leading, spacing: T.space6) {
-            HStack(alignment: .center, spacing: T.space6) {
-                Image(systemName: "externaldrive.fill")
-                    .font(.app(size: T.FontSize.caption, weight: .semibold))
-                    .foregroundStyle(nativeTeal.opacity(T.Opacity.solid))
-                    .frame(width: T.rowLeadingIcon, height: T.rowLeadingIcon)
-
-                HStack(alignment: .center, spacing: T.space4) {
-                    HStack(alignment: .center, spacing: T.space4) {
-                        Text(name)
-                            .font(.app(size: T.FontSize.body, weight: .semibold))
-                            .foregroundStyle(nativePrimaryLabel)
-                            .lineLimit(1)
-                            .layoutPriority(1)
-
-                        Text("\(nodeCount)")
-                            .font(.app(size: T.FontSize.caption, weight: .semibold))
-                            .foregroundStyle(nativeSecondaryLabel)
-                            .fixedSize()
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    Text(updatedText)
-                        .font(.app(size: T.FontSize.caption, weight: .regular))
-                        .foregroundStyle(nativeTertiaryLabel)
-                        .lineLimit(1)
-                        .frame(width: updateTimeWidth, alignment: .trailing)
-                }
-                .frame(maxWidth: .infinity)
-
-                Button {
-                    Task { await appViewModel.updateProxyProvider(name: name) }
-                } label: {
-                    ZStack {
-                        Image(systemName: "arrow.triangle.2.circlepath")
-                            .font(.app(size: T.FontSize.caption, weight: .semibold))
-                            .symbolRenderingMode(.hierarchical)
-                            .foregroundStyle(nativeSecondaryLabel)
-                            .opacity(isUpdating ? 0 : 1)
-                        ProgressView()
-                            .scaleEffect(0.5)
-                            .opacity(isUpdating ? 1 : 0)
-                    }
-                    .frame(width: T.rowLeadingIcon, height: T.rowLeadingIcon)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(tr("ui.action.refresh"))
-            }
-
-            if hasSubscription {
-                VStack(alignment: .leading, spacing: T.space2) {
-                    HStack(spacing: 0) {
-                        Text(expireText)
-                            .font(.app(size: T.FontSize.caption, weight: .regular))
-                            .foregroundStyle(expireColor)
-                        Spacer(minLength: T.space4)
-                        if let upload, let download, let total {
-                            let used = upload + download
-                            let quotaText =
-                                "\(ValueFormatter.bytesCompactNoSpace(used)) / " +
-                                "\(ValueFormatter.bytesCompactNoSpace(total))"
-                            Text(quotaText)
-                                .font(.app(size: T.FontSize.caption, weight: .regular))
-                                .foregroundStyle(nativeSecondaryLabel)
-                                .lineLimit(1)
-                        }
-                    }
-
-                    if let usedRatio {
-                        GeometryReader { geo in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(nativeControlFill.opacity(T.Opacity.solid))
-                                Capsule()
-                                    .fill((usedRatio >= 0.9 ? nativeCritical : usedRatio >= 0.75 ? nativeWarning :
-                                            nativeAccent).opacity(T.Opacity.solid))
-                                    .frame(width: geo.size.width * usedRatio)
-                            }
-                        }
-                        .frame(height: T.space6)
-                    }
-                }
-                .padding(.leading, T.rowLeadingIcon + T.space6)
-                .padding(.trailing, T.rowLeadingIcon + T.space6)
-            }
-        }
-        .padding(.horizontal, rowHorizontalPadding)
-        .padding(.vertical, T.space6)
-        .background(nativeHoverRowBackground(hovered))
-        .onHover { hoveredProviderName = self.nextHovered(
-            current: hoveredProviderName,
-            target: name,
-            isHovering: $0) }
     }
 
     enum ProviderAction {
@@ -264,33 +157,28 @@ extension ProxyTabView {
             if groups.isEmpty {
                 emptyCard(tr("ui.empty.proxy_groups"))
             } else {
+                let delayLookup = appViewModel.makeProxyDelayLookup()
                 VStack(spacing: T.space2) {
                     ForEach(groups, id: \.name) { group in
-                        self.proxyGroupInlineRow(group)
+                        self.proxyGroupInlineRow(group, delayLookup: delayLookup)
                     }
                 }
             }
         }
     }
 
-    func proxyGroupInlineRow(_ group: ProxyGroup) -> some View {
+    func proxyGroupInlineRow(_ group: ProxyGroup, delayLookup: ProxyDelayLookup) -> some View {
         let currentNode = group.now ?? tr("ui.common.na")
-        let delaySamples = appViewModel.delaySamples(
-            group: group.name,
-            node: currentNode,
-            fallbackToGroupHistory: true)
+        let delaySamples = delayLookup.samples(for: currentNode, fallbackToGroup: group.name)
         let delayValue = delaySamples.last
-        let delayText = appViewModel.delayText(
-            group: group.name,
-            node: currentNode,
-            fallbackToGroupHistory: true)
+        let delayText = appViewModel.delayText(for: delayValue)
         let nodeCount = group.all.count
         let iconURL = self.proxyGroupIconURL(group)
         let hasLeadingIcon = iconURL != nil
         let rowHorizontalPadding = T.space4
         let rowVerticalPadding: CGFloat = T.space1
 
-        return AttachedPopoverMenu { isHovered in
+        return AttachedPopoverMenu(maxHeight: T.proxyGroupPopoverMaxHeight) { isHovered in
             GeometryReader { geo in
                 let columns = self.proxyGroupMainColumnWidths(
                     totalWidth: geo.size.width,
@@ -364,21 +252,25 @@ extension ProxyTabView {
                 .help(tr("ui.action.test_latency"))
             }
 
+            let popoverDelayLookup = appViewModel.makeProxyDelayLookup()
             let nodes = sortGroupNodesByLatency
-                ? self.sortedGroupNodes(group)
-                : self.defaultGroupNodes(group)
+                ? self.sortedGroupNodes(group, delayLookup: popoverDelayLookup)
+                : self.defaultGroupNodes(group, delayLookup: popoverDelayLookup)
+            let showHistory = self.showLatencyHistory
+            let testLatencyLabel = tr("ui.action.test_latency")
             FrozenPopoverNodesList(nodes: nodes, emptyText: tr("ui.common.na")) { node in
-                let nodeSamples = appViewModel.delaySamples(group: group.name, node: node)
+                let nodeSamples = popoverDelayLookup.samples(for: node)
                 let nodeDelay = nodeSamples.last
                 ProxyGroupPopoverNodeItem(
                     title: node,
                     typeText: proxyStore.proxyNodeTypes[node].trimmedNonEmpty,
-                    delayText: appViewModel.delayText(group: group.name, node: node),
+                    delayText: appViewModel.delayText(for: nodeDelay),
                     delaySamples: nodeSamples,
                     delayColor: latencyColor(nodeDelay),
                     isTesting: appViewModel.isProxyLatencyTesting(group: group.name, node: node),
                     selected: node == group.now,
-                    testLatencyLabel: tr("ui.action.test_latency"),
+                    showsLatencyHistory: showHistory,
+                    testLatencyLabel: testLatencyLabel,
                     onTestLatency: {
                         await appViewModel.refreshProxyLatency(group: group.name, node: node)
                     },
@@ -501,27 +393,147 @@ extension ProxyTabView {
         return ordered
     }
 
-    func sortedGroupNodes(_ group: ProxyGroup) -> [String] {
-        self.sortedNodes(names: group.all, latencyForNode: { appViewModel.delayValue(group: group.name, node: $0) })
+    func sortedGroupNodes(_ group: ProxyGroup, delayLookup: ProxyDelayLookup) -> [String] {
+        let unique = self.orderedUniqueNames(group.all)
+        var keyed: [(name: String, sortKey: Int)] = []
+        keyed.reserveCapacity(unique.count)
+        for name in unique {
+            let latency = delayLookup.value(for: name)
+            let available = self.isProxyNodeAvailable(latency)
+            if self.appViewModel.hideUnavailableProxyNodes, !available {
+                continue
+            }
+            keyed.append((name: name, sortKey: available ? (latency ?? .max) : .max))
+        }
+        keyed.sort { lhs, rhs in
+            if lhs.sortKey != rhs.sortKey {
+                return lhs.sortKey < rhs.sortKey
+            }
+            return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+        }
+        return keyed.map(\.name)
     }
 
-    func defaultGroupNodes(_ group: ProxyGroup) -> [String] {
+    func defaultGroupNodes(_ group: ProxyGroup, delayLookup: ProxyDelayLookup) -> [String] {
         let unique = self.orderedUniqueNames(group.all)
         guard appViewModel.hideUnavailableProxyNodes else { return unique }
-        return unique.filter { self.isProxyNodeAvailable(appViewModel.delayValue(group: group.name, node: $0)) }
+        return unique.filter { self.isProxyNodeAvailable(delayLookup.value(for: $0)) }
     }
+}
 
-    private func sortedNodes(names: [String], latencyForNode: (String) -> Int?) -> [String] {
-        let unique = self.orderedUniqueNames(names)
-        let sorted = unique.sorted { lhs, rhs in
-            let cmp = self.compareLatency(lhs: latencyForNode(lhs), rhs: latencyForNode(rhs), ascending: true)
-            if cmp != .orderedSame {
-                return cmp == .orderedAscending
+private struct ProxyProviderRowView: View {
+    let name: String
+    let detail: ProviderDetail?
+    let language: AppLanguage
+    let isUpdating: Bool
+    let refreshLabel: String
+    let onRefresh: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        let nodeCount = self.detail?.proxies?.count ?? 0
+        let updatedText = ValueFormatter.relativeTime(from: self.detail?.updatedAt, language: self.language)
+        let expireSeconds = self.detail?.subscriptionInfo?.expire
+        let expireText = ValueFormatter.daysUntilExpiryShort(from: expireSeconds, language: self.language)
+        let expireColor: Color = expireSeconds == 0 ? self.nativeSecondaryLabel : self.nativeWarning
+        let upload = self.detail?.subscriptionInfo?.upload
+        let download = self.detail?.subscriptionInfo?.download
+        let total = self.detail?.subscriptionInfo?.total
+        let usedRatio: Double? = {
+            guard let total, total > 0, let upload, let download else { return nil }
+            let used = upload + download
+            return min(max(Double(used) / Double(total), 0), 1)
+        }()
+        let hasSubscription = self.detail?.subscriptionInfo != nil
+
+        return VStack(alignment: .leading, spacing: T.space6) {
+            HStack(alignment: .center, spacing: T.space6) {
+                Image(systemName: "externaldrive.fill")
+                    .font(AppFont.captionSemibold)
+                    .foregroundStyle(self.nativeTeal.opacity(T.Opacity.solid))
+                    .frame(width: T.rowLeadingIcon, height: T.rowLeadingIcon)
+
+                HStack(alignment: .center, spacing: T.space4) {
+                    HStack(alignment: .center, spacing: T.space4) {
+                        Text(self.name)
+                            .font(AppFont.bodySemibold)
+                            .foregroundStyle(self.nativePrimaryLabel)
+                            .lineLimit(1)
+                            .layoutPriority(1)
+
+                        Text("\(nodeCount)")
+                            .font(AppFont.captionSemibold)
+                            .foregroundStyle(self.nativeSecondaryLabel)
+                            .fixedSize()
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    Text(updatedText)
+                        .font(AppFont.caption)
+                        .foregroundStyle(self.nativeTertiaryLabel)
+                        .lineLimit(1)
+                        .frame(width: 44, alignment: .trailing)
+                }
+                .frame(maxWidth: .infinity)
+
+                Button(action: self.onRefresh) {
+                    ZStack {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .font(AppFont.captionSemibold)
+                            .symbolRenderingMode(.hierarchical)
+                            .foregroundStyle(self.nativeSecondaryLabel)
+                            .opacity(self.isUpdating ? 0 : 1)
+                        ProgressView()
+                            .scaleEffect(0.5)
+                            .opacity(self.isUpdating ? 1 : 0)
+                    }
+                    .frame(width: T.rowLeadingIcon, height: T.rowLeadingIcon)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(self.refreshLabel)
             }
-            return lhs.localizedStandardCompare(rhs) == .orderedAscending
+
+            if hasSubscription {
+                VStack(alignment: .leading, spacing: T.space2) {
+                    HStack(spacing: 0) {
+                        Text(expireText)
+                            .font(AppFont.caption)
+                            .foregroundStyle(expireColor)
+                        Spacer(minLength: T.space4)
+                        if let upload, let download, let total {
+                            let used = upload + download
+                            let quotaText =
+                                "\(ValueFormatter.bytesCompactNoSpace(used)) / " +
+                                "\(ValueFormatter.bytesCompactNoSpace(total))"
+                            Text(quotaText)
+                                .font(AppFont.caption)
+                                .foregroundStyle(self.nativeSecondaryLabel)
+                                .lineLimit(1)
+                        }
+                    }
+
+                    if let usedRatio {
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(self.nativeControlFill.opacity(T.Opacity.solid))
+                                Capsule()
+                                    .fill((usedRatio >= 0.9 ? self.nativeCritical : usedRatio >= 0.75 ? self.nativeWarning :
+                                            self.nativeAccent).opacity(T.Opacity.solid))
+                                    .frame(width: geo.size.width * usedRatio)
+                            }
+                        }
+                        .frame(height: T.space6)
+                    }
+                }
+                .padding(.leading, T.rowLeadingIcon + T.space6)
+                .padding(.trailing, T.rowLeadingIcon + T.space6)
+            }
         }
-        guard appViewModel.hideUnavailableProxyNodes else { return sorted }
-        return sorted.filter { self.isProxyNodeAvailable(latencyForNode($0)) }
+        .padding(.horizontal, T.space4)
+        .padding(.vertical, T.space6)
+        .background(self.nativeHoverRowBackground(self.isHovered))
+        .onHover { self.isHovered = $0 }
     }
 }
 
@@ -542,17 +554,20 @@ private struct FrozenPopoverNodesList<Row: View>: View {
     var body: some View {
         if self.frozenNodes.isEmpty {
             Text(self.emptyText)
-                .font(.app(size: T.FontSize.caption, weight: .regular))
+                .font(AppFont.caption)
                 .foregroundStyle(self.nativeSecondaryLabel)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, T.space6)
                 .padding(.vertical, T.space4)
         } else {
-            VStack(spacing: 0) {
+            LazyVStack(spacing: 0) {
                 ForEach(self.frozenNodes, id: \.self) { node in
                     self.row(node)
                 }
             }
+            .frame(
+                height: CGFloat(self.frozenNodes.count) * T.popoverNodeRowHeight,
+                alignment: .top)
         }
     }
 }
@@ -565,13 +580,13 @@ private struct ProxyGroupPopoverNodeItem: View {
     let delayColor: Color
     let isTesting: Bool
     let selected: Bool
+    let showsLatencyHistory: Bool
     let testLatencyLabel: String
     let onTestLatency: () async -> Void
     let action: () -> Void
 
     @State private var isHovered = false
     @State private var isTestButtonHovered = false
-    @AppStorage("clashbar.proxy.group.show_latency_history") private var showLatencyHistory: Bool = false
 
     private var delayValue: Int? {
         self.delaySamples.last
@@ -582,23 +597,22 @@ private struct ProxyGroupPopoverNodeItem: View {
             Button(action: self.action) {
                 HStack(spacing: T.space1) {
                     Image(systemName: self.selected ? "checkmark.circle.fill" : "circle")
-                        .font(.app(size: T.FontSize.caption, weight: .semibold))
+                        .font(AppFont.captionSemibold)
                         .foregroundStyle(self
                             .selected ? self.nativeAccent : self.nativeTertiaryLabel)
                         .frame(width: 11, alignment: .center)
 
                     Text(self.title)
-                        .font(.app(size: T.FontSize.body, weight: self.selected ? .semibold : .medium))
+                        .font(self.selected ? AppFont.bodySemibold : AppFont.bodyMedium)
                         .foregroundStyle(self.selected ? self.nativePrimaryLabel : self.nativeSecondaryLabel)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .minimumScaleFactor(T.minimumScale)
 
                     Spacer(minLength: 0)
 
                     if let typeText = self.typeText {
                         Text(typeText)
-                            .font(.app(size: T.FontSize.caption, weight: .medium))
+                            .font(AppFont.captionMedium)
                             .foregroundStyle(self.selected ? self.nativePrimaryLabel.opacity(0.72) : self
                                 .nativeSecondaryLabel
                                 .opacity(0.82))
@@ -643,7 +657,7 @@ private struct ProxyGroupPopoverNodeItem: View {
                     Task { await self.onTestLatency() }
                 } label: {
                     Image(systemName: "gauge.with.dots.needle.50percent")
-                        .font(.app(size: T.FontSize.caption, weight: .semibold))
+                        .font(AppFont.captionSemibold)
                         .symbolRenderingMode(.hierarchical)
                         .foregroundStyle(self.isTestButtonHovered ? self.testButtonTint : self.testButtonBaseTint)
                         .frame(width: 18, height: 18, alignment: .center)
@@ -683,13 +697,12 @@ private struct ProxyGroupPopoverNodeItem: View {
             self.delayBadge(
                 samples: self.delaySamples,
                 fallbackText: self.delayText,
-                showsHistory: self.showLatencyHistory)
+                showsHistory: self.showsLatencyHistory)
         } else {
             Text(self.delayText)
-                .font(.app(size: T.FontSize.caption, weight: .regular))
+                .font(AppFont.caption)
                 .foregroundStyle(self.delayColor)
                 .lineLimit(1)
-                .minimumScaleFactor(T.minimumScale)
         }
     }
 }
@@ -700,7 +713,7 @@ extension View {
         return HStack(alignment: .center, spacing: 5) {
             LatencySignalBars(samples: samples, showsHistory: showsHistory)
             Text(value == 0 ? fallbackText : "\(value)")
-                .font(.system(size: T.FontSize.caption, weight: .medium, design: .monospaced))
+                .font(AppFont.delayMetric)
                 .foregroundStyle(self.nativePrimaryLabel)
                 .lineLimit(1)
         }

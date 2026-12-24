@@ -382,6 +382,8 @@ final class AppViewModel: ObservableObject {
     var geoUpdateFeedbackClearTask: Task<Void, Never>?
     var configDirectoryMonitor: ConfigDirectoryMonitor?
     var trafficDecodeTask: Task<Void, Never>?
+    var connectionsDecodeTask: Task<Void, Never>?
+    var connectionsDecodeGeneration: Int = 0
     var trafficWatchdogTask: Task<Void, Never>?
     var failoverWatcherTask: Task<Void, Never>?
     var lastObservedGroupNow: [String: String] = [:]
@@ -435,7 +437,7 @@ final class AppViewModel: ObservableObject {
     let mihomoLogFlushIntervalNanoseconds: UInt64 = 150_000_000
     let foregroundMediumFrequencyIntervalNanoseconds: UInt64 = 4_000_000_000
     let backgroundMediumFrequencyIntervalNanoseconds: UInt64 = 12_000_000_000
-    let foregroundLowFrequencyPrimaryTabsIntervalNanoseconds: UInt64 = 5_000_000_000
+    let foregroundLowFrequencyPrimaryTabsIntervalNanoseconds: UInt64 = 20_000_000_000
     let foregroundLowFrequencyOtherTabsIntervalNanoseconds: UInt64 = 45_000_000_000
     let backgroundLowFrequencyIntervalNanoseconds: UInt64 = 120_000_000_000
     let failoverWatchIntervalNanoseconds: UInt64 = 10_000_000_000
@@ -447,7 +449,7 @@ final class AppViewModel: ObservableObject {
     let defaultHealthcheckURL = "https://www.gstatic.com/generate_204"
     let defaultHealthcheckTimeoutMilliseconds = 3000
     var mediumFrequencyIntervalNanoseconds: UInt64 = 4_000_000_000
-    var lowFrequencyIntervalNanoseconds: UInt64 = 5_000_000_000
+    var lowFrequencyIntervalNanoseconds: UInt64 = 20_000_000_000
     var currentConnectionsStreamIntervalMilliseconds: Int?
     var currentLogsStreamLevel: String?
     var clashbarLogFileURL: URL?

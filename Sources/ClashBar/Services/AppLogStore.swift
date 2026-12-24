@@ -59,6 +59,15 @@ final class AppLogStore: @unchecked Sendable {
         self.ioQueue.sync {}
     }
 
+    @discardableResult
+    func flush(timeout: TimeInterval) -> Bool {
+        let semaphore = DispatchSemaphore(value: 0)
+        self.ioQueue.async {
+            semaphore.signal()
+        }
+        return semaphore.wait(timeout: .now() + timeout) == .success
+    }
+
     private func appendOnQueue(records: [(timestamp: Date, level: String, message: String)]) {
         let content = records.map {
             "[\(self.timestampFormatter.string(from: $0.timestamp))] [\($0.level.uppercased())] \($0.message)\n"

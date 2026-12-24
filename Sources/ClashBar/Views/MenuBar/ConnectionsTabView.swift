@@ -30,6 +30,7 @@ struct ConnectionsTabView: TranslatingView {
     }
 
     private static var textWidthCache: [String: CGFloat] = [:]
+    private static let textWidthCacheLimit = 512
 
     var body: some View {
         let connections = self.viewModel.visibleConnections
@@ -51,7 +52,7 @@ struct ConnectionsTabView: TranslatingView {
             self.restoreStoredPreferences()
             self.refreshData()
         }
-        .onChange(of: self.connectionsStore.connections) { _ in self.refreshData() }
+        .onChange(of: self.connectionsStore.revision) { _ in self.refreshData() }
         .onChange(of: self.viewModel.filterText) { _ in self.refreshData() }
         .onChange(of: self.viewModel.transportFilter) { _ in self.refreshData() }
         .onChange(of: self.viewModel.sortOption) { _ in self.refreshData() }
@@ -137,7 +138,6 @@ struct ConnectionsTabView: TranslatingView {
 
     func connectionRow(_ conn: ConnectionSummary) -> some View {
         let visual = self.connectionVisual(for: conn)
-        let hovered = self.viewModel.hoveredConnectionID == conn.id
         let hostText = conn.metadata?.host.trimmedNonEmpty
             ?? conn.metadata?.destinationIP.trimmedNonEmpty
             ?? self.tr("ui.common.na")
@@ -150,30 +150,30 @@ struct ConnectionsTabView: TranslatingView {
         let rulePayloadText = conn.rulePayload.trimmedNonEmpty
             ?? parsedRule?.payload.trimmedNonEmpty
             ?? "--"
+        let chains = self.connectionChainsParts(conn.chains)
 
-        return HStack(alignment: .center, spacing: T.space6) {
-            Image(systemName: visual.symbol)
-                .font(.app(size: T.FontSize.body, weight: .semibold))
-                .foregroundStyle(visual.color)
-                .frame(
-                    width: T.rowLeadingIcon,
-                    height: T.rowLeadingIcon,
-                    alignment: .center)
+        return ConnectionRowHoverContainer(
+            onClose: {
+                Task { await self.appViewModel.closeConnection(id: conn.id) }
+            })
+        {
+            HStack(alignment: .center, spacing: T.space6) {
+                Image(systemName: visual.symbol)
+                    .font(AppFont.bodySemibold)
+                    .foregroundStyle(visual.color)
+                    .frame(
+                        width: T.rowLeadingIcon,
+                        height: T.rowLeadingIcon,
+                        alignment: .center)
 
-            VStack(alignment: .leading, spacing: T.space2) {
-                self.connectionRowTopLine(host: hostText, ruleType: ruleTypeText, rulePayload: rulePayloadText)
-                self.connectionRowMetrics(time: timeText, network: networkType, up: upText, down: downText)
-                self.connectionsChainsLine(parts: self.connectionChainsParts(conn.chains))
+                VStack(alignment: .leading, spacing: T.space2) {
+                    self.connectionRowTopLine(host: hostText, ruleType: ruleTypeText, rulePayload: rulePayloadText)
+                    self.connectionRowMetrics(time: timeText, network: networkType, up: upText, down: downText)
+                    self.connectionsChainsLine(parts: chains)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            self.connectionRowCloseButton(id: conn.id, hovered: hovered)
         }
-        .padding(.horizontal, T.space4)
-        .padding(.vertical, T.space2)
-        .background(nativeHoverRowBackground(hovered))
-        .onHover { self.viewModel.hoveredConnectionID = self.nextHovered(
-            current: self.viewModel.hoveredConnectionID, target: conn.id, isHovering: $0) }
         .contextMenu { self.connectionRowContextMenu(conn) }
     }
 
@@ -238,20 +238,6 @@ struct ConnectionsTabView: TranslatingView {
                 width: columnWidth)
         }
         .frame(height: ConnectionsLayout.rowLineHeight)
-    }
-
-    private func connectionRowCloseButton(id: String, hovered: Bool) -> some View {
-        Button {
-            Task { await self.appViewModel.closeConnection(id: id) }
-        } label: {
-            Image(systemName: "xmark")
-                .font(.app(size: T.FontSize.caption, weight: .semibold))
-                .frame(width: 10, height: 10)
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(hovered ? nativeSecondaryLabel : nativeTertiaryLabel)
-        .frame(width: 12, height: 12)
-        .opacity(hovered ? 1 : 0)
     }
 
     @ViewBuilder
@@ -415,6 +401,9 @@ struct ConnectionsTabView: TranslatingView {
             .font: NSFont.monospacedSystemFont(ofSize: size, weight: weight),
         ]
         let width = ceil((text as NSString).size(withAttributes: attributes).width)
+        if Self.textWidthCache.count >= Self.textWidthCacheLimit {
+            Self.textWidthCache.removeAll(keepingCapacity: true)
+        }
         Self.textWidthCache[cacheKey] = width
         return width
     }
@@ -504,5 +493,37 @@ struct ConnectionsTabView: TranslatingView {
         let chains = self.connectionChainsParts(conn.chains).joined(separator: " > ")
         let start = conn.start ?? ""
         return "\(host) \(destinationIP) \(sourceIP) \(network) \(id) \(rule) \(rulePayload) \(chains) \(start)"
+    }
+}
+
+private struct ConnectionRowHoverContainer<Content: View>: View {
+    let onClose: () -> Void
+    let content: () -> Content
+
+    @State private var isHovered = false
+
+    init(onClose: @escaping () -> Void, @ViewBuilder content: @escaping () -> Content) {
+        self.onClose = onClose
+        self.content = content
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: T.space6) {
+            self.content()
+
+            Button(action: self.onClose) {
+                Image(systemName: "xmark")
+                    .font(AppFont.captionSemibold)
+                    .frame(width: 10, height: 10)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(self.isHovered ? self.nativeSecondaryLabel : self.nativeTertiaryLabel)
+            .frame(width: 12, height: 12)
+            .opacity(self.isHovered ? 1 : 0)
+        }
+        .padding(.horizontal, T.space4)
+        .padding(.vertical, T.space2)
+        .background(self.nativeHoverRowBackground(self.isHovered))
+        .onHover { self.isHovered = $0 }
     }
 }

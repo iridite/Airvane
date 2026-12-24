@@ -1,34 +1,55 @@
 import SwiftUI
 
 extension MenuBarRootView {
+    private var effectiveHeaderHeight: CGFloat {
+        self.topHeaderHeight > 0 ? self.topHeaderHeight : self.popoverLayoutModel.memory.header
+    }
+
+    private var effectiveModeAndTabHeight: CGFloat {
+        self.modeAndTabSectionHeight > 0 ? self.modeAndTabSectionHeight : self.popoverLayoutModel.memory.modeAndTab
+    }
+
+    private var effectiveFooterHeight: CGFloat {
+        self.footerBarHeight > 0 ? self.footerBarHeight : self.popoverLayoutModel.memory.footer
+    }
+
+    private var effectiveTabContentHeight: CGFloat {
+        if self.currentTabContentHeight > 0 {
+            return self.currentTabContentHeight
+        }
+        return self.popoverLayoutModel.rememberedContentHeight(for: self.rootViewModel.currentTab)
+    }
+
     private var hasMeasuredFixedSections: Bool {
-        topHeaderHeight > 0 && modeAndTabSectionHeight > 0 && footerBarHeight > 0
+        self.effectiveHeaderHeight > 0 && self.effectiveModeAndTabHeight > 0 && self.effectiveFooterHeight > 0
     }
 
     private var hasResolvedCurrentTabLayout: Bool {
-        self.hasMeasuredFixedSections && self.currentTabContentHeight > 0
+        self.hasMeasuredFixedSections && self.effectiveTabContentHeight > 0
     }
 
     private var fixedSectionHeight: CGFloat {
-        topHeaderHeight + modeAndTabSectionHeight + footerBarHeight
-    }
-
-    private var fallbackTabScrollAreaHeight: CGFloat {
-        max(0, popoverLayoutModel.resolvedPanelHeight - self.fixedSectionHeight)
+        self.effectiveHeaderHeight + self.effectiveModeAndTabHeight + self.effectiveFooterHeight
     }
 
     private var availableTabScrollAreaHeight: CGFloat {
-        max(0, popoverLayoutModel.maxPanelHeight - self.fixedSectionHeight)
+        max(0, self.popoverLayoutModel.maxPanelHeight - self.fixedSectionHeight)
     }
 
     var tabScrollAreaHeight: CGFloat {
-        guard self.hasResolvedCurrentTabLayout else { return self.fallbackTabScrollAreaHeight }
-        return min(max(1, self.currentTabContentHeight), self.availableTabScrollAreaHeight)
+        max(0, self.resolvedPanelHeight - self.fixedSectionHeight)
     }
 
     var resolvedPanelHeight: CGFloat {
-        guard self.hasResolvedCurrentTabLayout else { return popoverLayoutModel.resolvedPanelHeight }
-        return max(1, min(self.fixedSectionHeight + self.tabScrollAreaHeight, popoverLayoutModel.maxPanelHeight))
+        let minimum = min(self.popoverLayoutModel.minPanelHeight, self.popoverLayoutModel.maxPanelHeight)
+        guard self.hasResolvedCurrentTabLayout else {
+            return min(
+                self.popoverLayoutModel.maxPanelHeight,
+                max(minimum, self.popoverLayoutModel.resolvedPanelHeight.rounded(.up)))
+        }
+        let contentHeight = min(max(1, self.effectiveTabContentHeight), self.availableTabScrollAreaHeight)
+        let rawTotal = self.fixedSectionHeight + contentHeight
+        return min(self.popoverLayoutModel.maxPanelHeight, max(minimum, rawTotal.rounded(.up)))
     }
 
     enum SectionHeightTarget {
@@ -42,17 +63,20 @@ extension MenuBarRootView {
 
         switch target {
         case .header:
-            if abs(topHeaderHeight - normalized) > 0.5 {
-                topHeaderHeight = normalized
+            if abs(self.topHeaderHeight - normalized) > 0.5 {
+                self.topHeaderHeight = normalized
             }
+            self.popoverLayoutModel.recordFixedSection(.header, height: normalized)
         case .modeAndTab:
-            if abs(modeAndTabSectionHeight - normalized) > 0.5 {
-                modeAndTabSectionHeight = normalized
+            if abs(self.modeAndTabSectionHeight - normalized) > 0.5 {
+                self.modeAndTabSectionHeight = normalized
             }
+            self.popoverLayoutModel.recordFixedSection(.modeAndTab, height: normalized)
         case .footer:
-            if abs(footerBarHeight - normalized) > 0.5 {
-                footerBarHeight = normalized
+            if abs(self.footerBarHeight - normalized) > 0.5 {
+                self.footerBarHeight = normalized
             }
+            self.popoverLayoutModel.recordFixedSection(.footer, height: normalized)
         }
     }
 
@@ -60,6 +84,7 @@ extension MenuBarRootView {
         guard tab == self.rootViewModel.currentTab else { return }
 
         let normalized = max(1, measured)
+        self.popoverLayoutModel.recordTabContentHeight(normalized, for: tab)
         guard abs(self.currentTabContentHeight - normalized) > 0.5 else { return }
 
         self.currentTabContentHeight = normalized
@@ -67,6 +92,7 @@ extension MenuBarRootView {
 
     func publishPreferredPanelHeight() {
         guard self.hasResolvedCurrentTabLayout else { return }
-        popoverLayoutModel.requestPanelHeight(max(1, self.resolvedPanelHeight.rounded(.up)))
+        self.popoverLayoutModel.requestPanelHeight(max(1, self.resolvedPanelHeight.rounded(.up)))
+        self.popoverLayoutModel.recordResolvedPanelHeight(for: self.rootViewModel.currentTab)
     }
 }

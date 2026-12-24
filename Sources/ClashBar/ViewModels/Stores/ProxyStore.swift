@@ -69,8 +69,59 @@ final class ProxyStore: ObservableObject {
         willSet { self.publishChangeIfNeeded(current: self.isRuleProvidersRefreshing, next: newValue) }
     }
 
+    private var pendingMeasuredDelays: [(name: String, value: Int)] = []
+    private var measuredDelayFlushTask: Task<Void, Never>?
+    private var hasPendingChangeNotification = false
+    private var changeNotificationTask: Task<Void, Never>?
+
+    private static let measuredDelayFlushWindowNanoseconds: UInt64 = 120_000_000
+    private static let changeCoalescingWindowNanoseconds: UInt64 = 16_000_000
+
+    /// Coalesces burst latency measurements during group/all-group tests into a single update
+    /// per 120ms window so scrolling never drops frames during healthchecks.
+    func applyMeasuredDelays(_ delays: [String: Int]) {
+        guard !delays.isEmpty else { return }
+        self.pendingMeasuredDelays.append(contentsOf: delays.map { (name: $0.key, value: $0.value) })
+        guard self.measuredDelayFlushTask == nil else { return }
+        self.measuredDelayFlushTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: Self.measuredDelayFlushWindowNanoseconds)
+            guard let self else { return }
+            self.measuredDelayFlushTask = nil
+            self.flushMeasuredDelays()
+        }
+    }
+
+    func flushMeasuredDelays() {
+        self.measuredDelayFlushTask?.cancel()
+        self.measuredDelayFlushTask = nil
+        guard !self.pendingMeasuredDelays.isEmpty else { return }
+
+        let measured = self.pendingMeasuredDelays
+        self.pendingMeasuredDelays.removeAll(keepingCapacity: true)
+
+        var samples = self.proxyDelaySamples
+        for item in measured {
+            var series = samples[item.name] ?? []
+            series.append(item.value)
+            if series.count > ProxyDelayHistory.limit {
+                series = Array(series.suffix(ProxyDelayHistory.limit))
+            }
+            samples[item.name] = series
+        }
+        self.proxyDelaySamples = samples
+    }
+
     private func publishChangeIfNeeded<Value: Equatable>(current: Value, next: Value) {
         guard current != next else { return }
-        self.objectWillChange.send()
+        self.hasPendingChangeNotification = true
+        guard self.changeNotificationTask == nil else { return }
+        self.changeNotificationTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: Self.changeCoalescingWindowNanoseconds)
+            guard let self else { return }
+            self.changeNotificationTask = nil
+            guard self.hasPendingChangeNotification else { return }
+            self.hasPendingChangeNotification = false
+            self.objectWillChange.send()
+        }
     }
 }

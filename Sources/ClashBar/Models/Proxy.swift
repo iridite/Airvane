@@ -4,6 +4,57 @@ enum ProxyDelayHistory {
     static let limit = 4
 }
 
+/// Immutable latency lookup index built once per render/sort pass so resolving a node's delay
+/// chain takes O(chain depth) dictionary hits instead of O(groups) linear scans.
+struct ProxyDelayLookup {
+    private let samplesByNode: [String: [Int]]
+    private let nestedSelection: [String: String]
+
+    init(samplesByNode: [String: [Int]], groups: [ProxyGroup]) {
+        self.samplesByNode = samplesByNode
+        var nestedSelection: [String: String] = [:]
+        nestedSelection.reserveCapacity(groups.count)
+        for group in groups {
+            guard !group.all.isEmpty, let now = group.now?.trimmedNonEmpty else { continue }
+            nestedSelection[group.name] = now
+        }
+        self.nestedSelection = nestedSelection
+    }
+
+    func samples(for node: String) -> [Int] {
+        var chain: [String] = []
+        var current = node
+        var seen: Set<String> = []
+        while seen.insert(current).inserted {
+            chain.append(current)
+            guard let next = self.nestedSelection[current] else { break }
+            current = next
+        }
+        for name in chain.reversed() {
+            if let samples = self.samplesByNode[name], !samples.isEmpty {
+                return samples
+            }
+        }
+        return []
+    }
+
+    func samples(for node: String, fallbackToGroup group: String) -> [Int] {
+        let direct = self.samples(for: node)
+        if !direct.isEmpty {
+            return direct
+        }
+        return self.samples(for: group)
+    }
+
+    func value(for node: String) -> Int? {
+        self.samples(for: node).last
+    }
+
+    func value(for node: String, fallbackToGroup group: String) -> Int? {
+        self.samples(for: node, fallbackToGroup: group).last
+    }
+}
+
 struct ProxyGroupsResponse: Decodable, Equatable {
     let proxies: [String: ProxyGroup]
 }

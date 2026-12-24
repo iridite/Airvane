@@ -3,6 +3,7 @@ import AppKit
 @MainActor
 final class ClashBarAppDelegate: NSObject, NSApplicationDelegate {
     let appViewModel = AppViewModel(dependencies: .live)
+    lazy var commandsState = AppCommandsState(session: self.appViewModel)
     private var statusItemController: StatusItemController?
     private var windowObservers: [any NSObjectProtocol] = []
 
@@ -12,7 +13,7 @@ final class ClashBarAppDelegate: NSObject, NSApplicationDelegate {
             "NSWindowRestorationSupported": false,
         ])
 
-        if let image = BrandIcon.image {
+        if let image = BrandIcon.applicationIconImage ?? BrandIcon.image {
             NSApp.applicationIconImage = image
         }
         NSApp.setActivationPolicy(.accessory)

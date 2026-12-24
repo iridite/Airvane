@@ -58,6 +58,9 @@ extension AppViewModel {
     {
         if kind == .connections {
             currentConnectionsStreamIntervalMilliseconds = nil
+            self.connectionsDecodeTask?.cancel()
+            self.connectionsDecodeTask = nil
+            self.connectionsDecodeGeneration &+= 1
         }
         if kind == .logs {
             currentLogsStreamLevel = nil
@@ -87,6 +90,9 @@ extension AppViewModel {
         streamCoordinator.cancel(key: kind.key, resetReconnectState: resetReconnectState)
         if kind == .connections {
             currentConnectionsStreamIntervalMilliseconds = nil
+            self.connectionsDecodeTask?.cancel()
+            self.connectionsDecodeTask = nil
+            self.connectionsDecodeGeneration &+= 1
         }
         if kind == .logs {
             currentLogsStreamLevel = nil
@@ -131,16 +137,31 @@ extension AppViewModel {
     }
 
     func startConnectionsStream(intervalMilliseconds: Int? = nil) {
-        self.startDecodableStream(
+        self.startStream(
             kind: .connections,
             makeWebSocket: {
                 try $0.makeWebSocketTask(for: .connections(interval: intervalMilliseconds))
             },
-            onDecoded: { [weak self] (snapshot: ConnectionsSnapshot) in
+            onPayload: { [weak self] payload in
                 guard let self else { return }
-                self.applyConnectionsSnapshot(snapshot)
+                self.scheduleConnectionsSnapshotDecode(payload)
             })
         currentConnectionsStreamIntervalMilliseconds = intervalMilliseconds
+    }
+
+    private func scheduleConnectionsSnapshotDecode(_ payload: Data) {
+        self.connectionsDecodeTask?.cancel()
+        self.connectionsDecodeGeneration &+= 1
+        let generation = self.connectionsDecodeGeneration
+        self.connectionsDecodeTask = Task.detached(priority: .utility) { [weak self] in
+            let decoder = JSONDecoder()
+            guard let decoded = try? decoder.decode(ConnectionsSnapshot.self, from: payload) else { return }
+            guard !Task.isCancelled else { return }
+            await MainActor.run { [weak self] in
+                guard let self, self.connectionsDecodeGeneration == generation else { return }
+                self.applyConnectionsSnapshot(decoded)
+            }
+        }
     }
 
     func startLogsStream() {
@@ -217,10 +238,13 @@ extension AppViewModel {
     }
 
     private func applyTrafficSnapshot(_ snapshot: TrafficSnapshot) {
-        self.traffic = snapshot
-        self.appendTrafficHistory(up: snapshot.up, down: snapshot.down)
-        guard self.isPanelPresented else { return }
-        self.updateTrafficTotals(from: snapshot)
+        self.trafficStore.applyBatch {
+            self.traffic = snapshot
+            self.appendTrafficHistory(up: snapshot.up, down: snapshot.down)
+            if self.isPanelPresented {
+                self.updateTrafficTotals(from: snapshot)
+            }
+        }
     }
 
     private func resetPendingTrafficSnapshotState() {
@@ -231,14 +255,9 @@ extension AppViewModel {
     }
 
     private func applyConnectionsSnapshot(_ snapshot: ConnectionsSnapshot) {
-        let totalCount = snapshot.totalCount
-        if connectionsStore.connectionsCount != totalCount {
-            connectionsStore.connectionsCount = totalCount
-        }
-
-        if connectionsStore.connections != snapshot.connections {
-            connectionsStore.connections = snapshot.connections
-        }
+        self.connectionsStore.applySnapshot(
+            totalCount: snapshot.totalCount,
+            connections: snapshot.connections)
     }
 
     func startDecodableStream<Payload: Decodable>(

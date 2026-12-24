@@ -194,7 +194,7 @@ extension AppViewModel {
 
     func shutdownForTermination() {
         self.prepareForTermination()
-        self.systemProxyService.clearBlocking(timeout: 2.0)
+        self.systemProxyService.clearBlocking(timeout: 0.35)
         if processManager.isRunning {
             self.processManager.stopImmediately()
         }
@@ -216,6 +216,8 @@ extension AppViewModel {
         self.ssidMonitorService.stop()
         self.trafficDecodeTask?.cancel()
         self.trafficDecodeTask = nil
+        self.connectionsDecodeTask?.cancel()
+        self.connectionsDecodeTask = nil
         self.mihomoLogFlushTask?.cancel()
         self.mihomoLogFlushTask = nil
         self.startupRefreshTask?.cancel()
@@ -236,8 +238,9 @@ extension AppViewModel {
         self.defaults.set(self.isSystemProxyEnabled, forKey: self.systemProxyEnabledOnQuitKey)
         self.cancelOwnedTasks()
         self.flushPendingMihomoLogsIfNeeded()
-        self.clashbarLogStore?.flush()
-        self.mihomoLogStore?.flush()
+        let timeout: TimeInterval = 0.4
+        self.clashbarLogStore?.flush(timeout: timeout)
+        self.mihomoLogStore?.flush(timeout: timeout)
     }
 
     func applyAppAppearance() {

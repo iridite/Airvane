@@ -3,7 +3,7 @@ import SwiftUI
 // swiftlint:disable:next type_name
 private typealias T = MenuBarLayoutTokens
 
-enum RootTab: String, CaseIterable, Hashable {
+enum RootTab: String, CaseIterable, Hashable, Sendable {
     case proxy
     case rules
     case connections
@@ -29,6 +29,15 @@ enum RootTab: String, CaseIterable, Hashable {
         case .system: "gearshape.fill"
         }
     }
+
+    var usesDynamicHeight: Bool {
+        switch self {
+        case .proxy, .system:
+            true
+        case .rules, .connections, .logs:
+            false
+        }
+    }
 }
 
 enum LogLevelFilter: Hashable, CaseIterable {
@@ -51,6 +60,7 @@ struct MenuBarRootView: TranslatingView {
     @EnvironmentObject var remoteMachineStore: RemoteMachineStore
     @EnvironmentObject var popoverLayoutModel: PopoverLayoutModel
     @Environment(\.colorScheme) var colorScheme
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
 
     @StateObject var rootViewModel = ProxyGroupsViewModel()
     @Namespace var segmentedSelectionNamespace
@@ -58,8 +68,6 @@ struct MenuBarRootView: TranslatingView {
     @State var switchingMode: CoreMode?
     @State var isSwitchingMachine = false
     @State var showRemoteMachineManager = false
-    @State var hoveredMode: CoreMode?
-    @State var hoveredTab: RootTab?
     @State var topHeaderHeight: CGFloat = 0
     @State var modeAndTabSectionHeight: CGFloat = 0
     @State var footerBarHeight: CGFloat = 0
@@ -96,10 +104,12 @@ struct MenuBarRootView: TranslatingView {
                 showRemoteMachineManager: self.$showRemoteMachineManager,
                 isSwitchingMachine: self.$isSwitchingMachine)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
                 .reportHeight { updateSectionHeight($0, target: .header) }
 
             modeAndTabSection
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
                 .reportHeight { updateSectionHeight($0, target: .modeAndTab) }
 
             ScrollView(.vertical) {
@@ -111,6 +121,7 @@ struct MenuBarRootView: TranslatingView {
 
             footerBar
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
                 .reportHeight { updateSectionHeight($0, target: .footer) }
         }
     }
@@ -132,17 +143,15 @@ struct MenuBarRootView: TranslatingView {
     var panelContent: some View {
         self.styledPanelContent
             .onAppear {
-                self.setCurrentTabWithoutAnimation(self.appViewModel.activeMenuTab)
-                self.appViewModel.setActiveMenuTab(self.rootViewModel.currentTab)
-                self.refreshDerivedData(for: self.rootViewModel.currentTab)
-                self.rootViewModel.updateFilteredProxyGroups(
-                    from: self.proxyStore.proxyGroups,
-                    hideHiddenGroups: self.hideHiddenProxyGroups,
-                    currentMode: self.appViewModel.currentMode)
-                publishPreferredPanelHeight()
+                self.syncOnAppearOrReopen()
+            }
+            .onChange(of: self.appViewModel.isPanelPresented) { presented in
+                guard presented else { return }
+                self.syncOnAppearOrReopen()
             }
             .onChange(of: self.rootViewModel.currentTab) { tab in
                 self.currentTabContentHeight = 0
+                self.popoverLayoutModel.seedPanelHeight(for: tab)
                 self.appViewModel.setActiveMenuTab(tab)
                 self.refreshDerivedData(for: tab)
             }
@@ -150,6 +159,7 @@ struct MenuBarRootView: TranslatingView {
                 guard self.rootViewModel.currentTab != tab else { return }
                 self.setCurrentTabWithoutAnimation(tab)
                 self.currentTabContentHeight = 0
+                self.popoverLayoutModel.seedPanelHeight(for: tab)
                 self.refreshDerivedData(for: tab)
             }
             .onChange(of: resolvedPanelHeight) { _ in
@@ -178,6 +188,17 @@ struct MenuBarRootView: TranslatingView {
             }
     }
 
+    private func syncOnAppearOrReopen() {
+        self.setCurrentTabWithoutAnimation(self.appViewModel.activeMenuTab)
+        self.appViewModel.setActiveMenuTab(self.rootViewModel.currentTab)
+        self.refreshDerivedData(for: self.rootViewModel.currentTab)
+        self.rootViewModel.updateFilteredProxyGroups(
+            from: self.proxyStore.proxyGroups,
+            hideHiddenGroups: self.hideHiddenProxyGroups,
+            currentMode: self.appViewModel.currentMode)
+        publishPreferredPanelHeight()
+    }
+
     @ViewBuilder
     func tabBody(for tab: RootTab) -> some View {
         switch tab {
@@ -195,12 +216,7 @@ struct MenuBarRootView: TranslatingView {
     }
 
     func tabUsesDynamicHeight(_ tab: RootTab) -> Bool {
-        switch tab {
-        case .proxy, .system:
-            true
-        case .rules, .connections, .logs:
-            false
-        }
+        tab.usesDynamicHeight
     }
 
     @ViewBuilder

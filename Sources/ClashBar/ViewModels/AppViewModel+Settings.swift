@@ -135,6 +135,8 @@ extension AppViewModel {
             return
         }
 
+        guard incoming != previous else { return }
+
         suppressSettingsPersistence = true
         self.syncEditableFields(
             from: previous,
