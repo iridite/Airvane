@@ -32,15 +32,14 @@ extension AppViewModel {
         operation: @escaping (AppViewModel) async -> Void) -> Task<Void, Never>
     {
         Task { [weak self] in
-            guard let self else { return }
             while !Task.isCancelled {
+                guard let interval = self.map({ max(1_000_000_000, intervalProvider($0)) }) else { return }
                 do {
-                    let interval = max(1_000_000_000, intervalProvider(self))
                     try await Task.sleep(nanoseconds: interval)
                 } catch {
                     return
                 }
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, let self else { return }
                 await operation(self)
             }
         }
@@ -321,7 +320,7 @@ extension AppViewModel {
 
     private func applyRuntimeConfigSnapshot(_ config: ConfigSnapshot) {
         let remoteMode = normalizeMode(config.mode)
-        if let remoteMode, self.currentMode != remoteMode {
+        if let remoteMode, !self.preserveLocalSettingsOnNextSync, self.currentMode != remoteMode {
             self.currentMode = remoteMode
         }
         if let incomingLogLevel = config.logLevel, self.logLevel != incomingLogLevel {
@@ -534,16 +533,20 @@ extension AppViewModel {
             nextObservedNow[group.name] = newNow
             let loweredType = (group.type ?? "").lowercased()
             let isFallbackGroup = loweredType == "fallback"
-            let isURLTestGroup = loweredType == "urltest" || loweredType == "url-test"
+            let isAutoSelectGroup = loweredType == "urltest"
+                || loweredType == "url-test"
+                || loweredType == "smart"
+                || loweredType == "load-balance"
+                || loweredType == "loadbalance"
             if let oldNow = self.lastObservedGroupNow[group.name],
                !oldNow.isEmpty,
                oldNow != newNow
             {
-                // Always disconnect stale connections on fallback failover; for url-test groups,
-                // only disconnect when the previous node actually failed (latest delay == 0)
+                // Always disconnect stale connections on fallback failover; for url-test/smart/load-balance
+                // groups, only disconnect when the previous node actually failed (latest delay == 0)
                 // so healthy latency fluctuations do not interrupt live sessions.
                 let oldNodeFailed = (delaySamples[oldNow]?.last ?? self.proxyDelaySamples[oldNow]?.last) == 0
-                if isFallbackGroup || (isURLTestGroup && oldNodeFailed) {
+                if isFallbackGroup || (isAutoSelectGroup && oldNodeFailed) {
                     failoverSwitches.append((group: group.name, oldNow: oldNow))
                 }
             }

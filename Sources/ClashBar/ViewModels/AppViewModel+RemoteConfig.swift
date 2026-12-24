@@ -223,7 +223,9 @@ extension AppViewModel {
     func refreshRemoteConfigMenuStates() {
         let subscriptions = self.remoteConfigSubscriptions
         guard !subscriptions.isEmpty else {
-            self.remoteConfigMenuStates = [:]
+            if !self.remoteConfigMenuStates.isEmpty {
+                self.remoteConfigMenuStates = [:]
+            }
             return
         }
 
@@ -238,6 +240,7 @@ extension AppViewModel {
                 subscription: sub)
         }
 
+        guard self.remoteConfigMenuStates != nextStates else { return }
         self.remoteConfigMenuStates = nextStates
     }
 
@@ -317,7 +320,9 @@ extension AppViewModel {
 
     func reloadConfig() async {
         let actionName = tr("log.action_name.reload_config")
-        let expectedTunEnabled = isTunEnabled
+        let settingsOverlay = self.currentEditableSettingsSnapshot()
+        var didReloadConfig = false
+        var restoredSettings = false
 
         do {
             ensureAPIClient()
@@ -325,11 +330,29 @@ extension AppViewModel {
                 appendLog(level: "error", message: tr("log.start.no_config"))
                 return
             }
+            self.preserveLocalSettingsOnNextSync = true
             try await self.clientOrThrow().requestNoResponse(.putConfigs(force: false, path: configPath, payload: nil))
-            try await self.restoreTunAfterConfigReloadIfNeeded(expectedEnabled: expectedTunEnabled)
+            didReloadConfig = true
+            restoredSettings = await self.restoreSettingsAfterConfigReload(settingsOverlay)
+            if !restoredSettings {
+                self.preserveLocalSettingsOnNextSync = false
+                try await self.restoreTunAfterConfigReloadIfNeeded(expectedEnabled: settingsOverlay.tunEnabled)
+            }
             appendLog(level: "info", message: tr("log.action.success", actionName))
         } catch {
+            self.preserveLocalSettingsOnNextSync = false
             appendLog(level: "error", message: tr("log.action.failed", actionName, error.localizedDescription))
+        }
+
+        if didReloadConfig {
+            if !restoredSettings || self.activeMenuTab != .proxy {
+                await self.refreshProxyGroups()
+            }
+            if self.isPanelPresented {
+                Task { [weak self] in
+                    await self?.refreshProvidersAndRules()
+                }
+            }
         }
     }
 
@@ -530,6 +553,17 @@ extension AppViewModel {
         let trimmed = rawVersion.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed != "-" else { return nil }
         return trimmed
+    }
+
+    private func restoreSettingsAfterConfigReload(_ overlay: EditableSettingsSnapshot) async -> Bool {
+        guard isRuntimeRunning else {
+            self.preserveLocalSettingsOnNextSync = false
+            return true
+        }
+        return await self.applyEditableSettingsOverlay(
+            overlay,
+            syncingKey: "config-reload-overlay",
+            successMessage: "")
     }
 
     private func restoreTunAfterConfigReloadIfNeeded(expectedEnabled: Bool) async throws {

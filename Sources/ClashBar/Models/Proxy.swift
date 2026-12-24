@@ -145,6 +145,9 @@ struct ConfigSnapshot: Codable, Equatable {
     let logLevel: String?
     let ipv6: Bool?
     let tcpConcurrent: Bool?
+    let unifiedDelay: Bool?
+    let findProcessMode: String?
+    let geodataMode: Bool?
     let port: Int?
     let socksPort: Int?
     let redirPort: Int?
@@ -154,6 +157,44 @@ struct ConfigSnapshot: Codable, Equatable {
     let externalController: String?
     let externalUIURL: String?
     let externalUIName: String?
+
+    init(
+        allowLan: Bool? = nil,
+        mode: String? = nil,
+        logLevel: String? = nil,
+        ipv6: Bool? = nil,
+        tcpConcurrent: Bool? = nil,
+        unifiedDelay: Bool? = nil,
+        findProcessMode: String? = nil,
+        geodataMode: Bool? = nil,
+        port: Int? = nil,
+        socksPort: Int? = nil,
+        redirPort: Int? = nil,
+        tproxyPort: Int? = nil,
+        mixedPort: Int? = nil,
+        tun: TunConfig? = nil,
+        externalController: String? = nil,
+        externalUIURL: String? = nil,
+        externalUIName: String? = nil)
+    {
+        self.allowLan = allowLan
+        self.mode = mode
+        self.logLevel = logLevel
+        self.ipv6 = ipv6
+        self.tcpConcurrent = tcpConcurrent
+        self.unifiedDelay = unifiedDelay
+        self.findProcessMode = findProcessMode
+        self.geodataMode = geodataMode
+        self.port = port
+        self.socksPort = socksPort
+        self.redirPort = redirPort
+        self.tproxyPort = tproxyPort
+        self.mixedPort = mixedPort
+        self.tun = tun
+        self.externalController = externalController
+        self.externalUIURL = externalUIURL
+        self.externalUIName = externalUIName
+    }
 
     var tunEnabled: Bool? {
         self.tun?.enable
@@ -165,6 +206,9 @@ struct ConfigSnapshot: Codable, Equatable {
         case logLevel = "log-level"
         case ipv6
         case tcpConcurrent = "tcp-concurrent"
+        case unifiedDelay = "unified-delay"
+        case findProcessMode = "find-process-mode"
+        case geodataMode = "geodata-mode"
         case port
         case socksPort = "socks-port"
         case redirPort = "redir-port"

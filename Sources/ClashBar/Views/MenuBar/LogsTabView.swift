@@ -40,7 +40,7 @@ struct LogsTabView: TranslatingView {
             }
         }
         .onAppear { self.refreshData() }
-        .onChange(of: self.logsStore.errorLogs) { _ in self.refreshData() }
+        .onChange(of: self.logsStore.revision) { _ in self.refreshData() }
         .onChange(of: self.viewModel.selectedSources) { _ in self.refreshData() }
         .onChange(of: self.viewModel.selectedLevels) { _ in self.refreshData() }
         .onChange(of: self.viewModel.searchText) { _ in self.refreshData() }
@@ -53,7 +53,7 @@ struct LogsTabView: TranslatingView {
     private func refreshData() {
         self.viewModel.updateVisibleLogs(
             from: self.logsStore.errorLogs,
-            searchTextContent: { log in self.logSearchTextContent(for: log) },
+            sourceLabel: { source in self.logSourcePresentation(source).label },
             normalizedLevel: { level in self.normalizedLogLevel(level) },
             levelFilter: { level in self.logLevelFilter(level) })
     }
@@ -357,14 +357,6 @@ struct LogsTabView: TranslatingView {
             self.nativeSecondaryLabel
         }
         return (cached.protocolTag, protocolColor, mainText, cached.detailText)
-    }
-
-    func logSearchTextContent(for log: AppErrorLogEntry) -> String {
-        let source = self.logSourcePresentation(log.source).label
-        let level = self.normalizedLogLevel(log.level)
-        let time = ValueFormatter.dateTime(log.timestamp)
-        let message = log.message
-        return "\(source) \(level) \(time) \(message)"
     }
 }
 

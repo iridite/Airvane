@@ -3,8 +3,15 @@ import Foundation
 
 @MainActor
 final class LogsStore: ObservableObject {
+    private(set) var revision: Int = 0
+
     var errorLogs: [AppErrorLogEntry] = [] {
-        willSet { self.publishChangeIfNeeded(current: self.errorLogs, next: newValue) }
+        willSet {
+            if self.errorLogs != newValue {
+                self.revision &+= 1
+            }
+            self.publishChangeIfNeeded(current: self.errorLogs, next: newValue)
+        }
     }
 
     var startupErrorMessage: String? {

@@ -220,10 +220,10 @@ final class RemoteMachineStore: ObservableObject {
             guard httpResponse.statusCode == 200 else {
                 return .failed(reason: "HTTP \(httpResponse.statusCode)")
             }
-            if let json = try? JSONDecoder().decode([String: String].self, from: data),
-               let version = json["version"]
+            if let versionInfo = try? JSONDecoder().decode(VersionInfo.self, from: data),
+               !versionInfo.version.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             {
-                return .connected(version: version)
+                return .connected(version: versionInfo.version)
             }
             return .connected(version: "OK")
         } catch is CancellationError {

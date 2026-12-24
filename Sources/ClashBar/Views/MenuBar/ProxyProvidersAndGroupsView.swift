@@ -181,7 +181,9 @@ extension ProxyTabView {
             totalWidth: T.panelWidth - (T.space8 * 2) - (rowHorizontalPadding * 2),
             hasLeadingIcon: hasLeadingIcon)
 
-        return AttachedPopoverMenu(maxHeight: T.proxyGroupPopoverMaxHeight) { isHovered in
+        return AttachedPopoverMenu(
+            width: T.proxyGroupPopoverWidth,
+            maxHeight: T.proxyGroupPopoverMaxHeight) { isHovered in
             HStack(spacing: T.space1) {
                 if let iconURL {
                     self.proxyGroupLeadingIcon(iconURL)

@@ -51,7 +51,14 @@ extension AppViewModel {
     static let mipsStackMinimumCoreVersion = "1.19.31"
 
     var isMipsStackSupported: Bool {
-        guard let current = AppSemanticVersion(self.version),
+        let trimmed = self.version.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = trimmed.lowercased()
+        // Mihomo Alpha builds report versions like "alpha-6256b43" which always include
+        // newer stacks such as mips even though they do not parse as semver.
+        if lower.hasPrefix("alpha-") || lower == "alpha" || lower.contains("-alpha") {
+            return true
+        }
+        guard let current = AppSemanticVersion(trimmed),
               let minimum = AppSemanticVersion(Self.mipsStackMinimumCoreVersion)
         else {
             return false

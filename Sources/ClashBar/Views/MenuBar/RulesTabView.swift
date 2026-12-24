@@ -71,8 +71,7 @@ struct RulesTabView: TranslatingView {
             self.viewModel.groupByPolicy = self.storedGroupByPolicy
             self.refreshData()
         }
-        .onChange(of: self.proxyStore.ruleItems) { _ in self.refreshData() }
-        .onChange(of: self.proxyStore.ruleProviders) { _ in self.refreshData() }
+        .onChange(of: self.proxyStore.rulesRevision) { _ in self.refreshData() }
         .onChange(of: self.viewModel.filterText) { _ in self.refreshData() }
         .onChange(of: self.viewModel.typeFilter) { _ in self.refreshData() }
         .onChange(of: self.viewModel.policyFilter) { _ in self.refreshData() }

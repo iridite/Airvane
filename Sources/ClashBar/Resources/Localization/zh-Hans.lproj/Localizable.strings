@@ -447,3 +447,12 @@
 "app.memoryguard.tripped" = "内核内存持续超过 %d MB（已自动重启 %d 轮仍未回落），内存守护已停用，请手动检查内核。";
 "ui.banner.memory_guard.restarted" = "内存守护已重启内核";
 "ui.banner.memory_guard.tripped" = "内存守护已停用";
+"ui.settings.core_channel" = "内核更新通道";
+"ui.settings.core_channel.release" = "稳定版 (Release)";
+"ui.settings.core_channel.alpha" = "测试版 (Alpha)";
+"ui.action.trigger_gc" = "释放内核内存";
+"ui.action.upgrade_ui" = "更新 WebUI";
+"log.action_name.trigger_gc" = "内核内存回收";
+"log.action_name.upgrade_ui" = "更新 WebUI";
+"log.action_name.restart_remote_core" = "重启远程内核";
+"app.memoryguard.gc_triggered" = "内存守护：内存占用持续超过 %d MB，先执行内核垃圾回收";

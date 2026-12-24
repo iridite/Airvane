@@ -15,7 +15,7 @@ final class AppViewModel: ObservableObject {
     @Published var controllerUIURL: String =
         "https://metacubex.github.io/metacubexd/#/setup?http=true&hostname=127.0.0.1&port=9090&secret="
     @Published var controllerSecret: String?
-    var hasConfiguredExternalUI = false
+    @Published var hasConfiguredExternalUI = false
     var configuredExternalUIName: String?
 
     let trafficStore = TrafficStore()
@@ -186,6 +186,8 @@ final class AppViewModel: ObservableObject {
     @Published var coreActionState: CoreActionState = .idle
     @Published var coreUpgradeState: CoreUpgradeState = .idle
     @Published var geoUpdateState: GeoUpdateState = .idle
+    @Published var isCoreGCInFlight: Bool = false
+    @Published var isExternalUIUpgradeInFlight: Bool = false
     @Published var isExitRegionCheckInFlight: Bool = false
     @Published var exitRegionReport: ExitRegionCheckReport?
     var providerRefreshStatus: ProviderRefreshStatus {
@@ -269,6 +271,15 @@ final class AppViewModel: ObservableObject {
         case .starting: "clock.arrow.circlepath"
         case .failed: "exclamationmark.triangle.fill"
         case .stopped: "bolt.slash.circle"
+        }
+    }
+
+    var coreUpgradeChannel: CoreUpgradeChannel {
+        get { CoreUpgradeChannel(rawValue: self.coreUpgradeChannelRaw) ?? .release }
+        set {
+            guard self.coreUpgradeChannelRaw != newValue.rawValue else { return }
+            self.objectWillChange.send()
+            self.coreUpgradeChannelRaw = newValue.rawValue
         }
     }
 
@@ -413,6 +424,8 @@ final class AppViewModel: ObservableObject {
     var configFileSignatureSnapshot: [String: String] = [:]
     var pendingConfigChangeRestart = false
     var isLatestAppReleaseCheckInFlight = false
+    var lastLatestAppReleaseCheckAt: Date?
+    let latestAppReleaseCheckInterval: TimeInterval = 21_600
 
     let defaults = UserDefaults.standard
     @AppStorage("clashbar.auto.start.core") var autoStartCore: Bool = false
@@ -421,6 +434,8 @@ final class AppViewModel: ObservableObject {
         .iconOnly.rawValue
     @AppStorage("clashbar.proxy.node.hide_unavailable") var hideUnavailableProxyNodes: Bool = false
     @AppStorage("clashbar.proxy.auto_close_connections") var autoCloseConnectionsOnSwitch: Bool = true
+    @AppStorage("clashbar.core.upgrade_channel") private var coreUpgradeChannelRaw: String = CoreUpgradeChannel
+        .release.rawValue
     @AppStorage("clashbar.memoryguard.thresholdmb") var memoryGuardThresholdMB: Int = 0
     var memoryGuardEngine: MemoryGuardEngine?
     let selectedConfigKey = "clashbar.config.selected.filename"

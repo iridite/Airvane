@@ -9,10 +9,28 @@ extension AppViewModel {
         self.coreUpgradeFeedbackClearTask = nil
         self.coreUpgradeState = .running
 
+        let settingsOverlay = self.currentEditableSettingsSnapshot()
+        let previousVersion = self.version.trimmed
+        let preservedTunStack = self.isRemoteTarget ? self.tunStack : nil
+        let channel = self.coreUpgradeChannel.rawValue
+
         do {
-            let response: CoreUpgradeResponse = try await self.clientOrThrow().request(.upgradeCore)
-            self.applyCoreUpgradeState(self.coreUpgradeState(from: response))
+            self.preserveLocalSettingsOnNextSync = true
+            let response: CoreUpgradeResponse = try await self.clientOrThrow()
+                .request(.upgradeCore(channel: channel, force: false))
+            let nextState = self.coreUpgradeState(from: response)
+            if case .succeeded = nextState {
+                self.applyCoreUpgradeState(
+                    nextState,
+                    settingsOverlay: settingsOverlay,
+                    previousVersion: previousVersion,
+                    tunStack: preservedTunStack)
+            } else {
+                self.preserveLocalSettingsOnNextSync = false
+                self.applyCoreUpgradeState(nextState)
+            }
         } catch {
+            self.preserveLocalSettingsOnNextSync = false
             self.applyCoreUpgradeState(self.coreUpgradeState(from: error))
         }
     }
@@ -24,10 +42,19 @@ extension AppViewModel {
         self.geoUpdateFeedbackClearTask = nil
         self.geoUpdateState = .updating
 
+        let settingsOverlay = self.currentEditableSettingsSnapshot()
+        let preservedTunStack = self.isRemoteTarget ? self.tunStack : nil
+
         do {
+            self.preserveLocalSettingsOnNextSync = true
             try await self.clientOrThrow().requestNoResponse(.upgradeGeo)
+            await self.restoreSettingsOverlayAfterMaintenance(
+                settingsOverlay,
+                syncingKey: "geo-upgrade-overlay",
+                tunStack: preservedTunStack)
             self.applyGeoUpdateState(.succeeded)
         } catch {
+            self.preserveLocalSettingsOnNextSync = false
             self.applyGeoUpdateState(.failed(message: self.geoUpdateFailureMessage(from: error)))
         }
     }
@@ -41,6 +68,64 @@ extension AppViewModel {
     func flushDNSCache() async {
         await runNoResponseAction(tr("log.action_name.flush_dns_cache")) {
             try await self.clientOrThrow().requestNoResponse(.flushDNSCache)
+        }
+    }
+
+    func triggerCoreGC(silent: Bool = false) async {
+        guard !self.isCoreGCInFlight else { return }
+        self.isCoreGCInFlight = true
+        defer { self.isCoreGCInFlight = false }
+
+        if silent {
+            do {
+                ensureAPIClient()
+                try await self.clientOrThrow().requestNoResponse(.triggerGC)
+            } catch {
+                self.appendLog(
+                    level: "warning",
+                    message: tr("log.action.failed", tr("log.action_name.trigger_gc"), error.localizedDescription))
+            }
+            return
+        }
+
+        await runNoResponseAction(tr("log.action_name.trigger_gc")) {
+            try await self.clientOrThrow().requestNoResponse(.triggerGC)
+        }
+    }
+
+    func upgradeExternalUI() async {
+        guard !self.isExternalUIUpgradeInFlight else { return }
+        self.isExternalUIUpgradeInFlight = true
+        defer { self.isExternalUIUpgradeInFlight = false }
+
+        await runNoResponseAction(tr("log.action_name.upgrade_ui")) {
+            try await self.clientOrThrow().requestNoResponse(.upgradeUI)
+        }
+    }
+
+    func restartRemoteCore() async {
+        guard self.isRemoteTarget, !self.isCoreActionProcessing else { return }
+
+        self.coreActionState = .restarting
+        defer { self.coreActionState = .idle }
+
+        let settingsOverlay = self.currentEditableSettingsSnapshot()
+        let preservedTunStack = self.tunStack
+        let actionName = tr("log.action_name.restart_remote_core")
+
+        do {
+            ensureAPIClient()
+            self.preserveLocalSettingsOnNextSync = true
+            try await self.clientOrThrow().requestNoResponse(.restartCore)
+            await self.restoreCoreStateAfterRestartOrUpgrade(
+                settingsOverlay: settingsOverlay,
+                previousVersion: nil,
+                tunStack: preservedTunStack,
+                syncingKey: "remote-restart-overlay")
+            self.appendLog(level: "info", message: tr("log.action.success", actionName))
+        } catch {
+            self.preserveLocalSettingsOnNextSync = false
+            self.appendLog(level: "error", message: tr("log.action.failed", actionName, error.localizedDescription))
         }
     }
 
@@ -58,7 +143,12 @@ extension AppViewModel {
         return false
     }
 
-    private func applyCoreUpgradeState(_ state: CoreUpgradeState) {
+    private func applyCoreUpgradeState(
+        _ state: CoreUpgradeState,
+        settingsOverlay: EditableSettingsSnapshot? = nil,
+        previousVersion: String? = nil,
+        tunStack: String? = nil)
+    {
         self.coreUpgradeState = state
 
         switch state {
@@ -67,7 +157,11 @@ extension AppViewModel {
         case .succeeded:
             self.appendLog(level: "info", message: tr("log.core_upgrade.updated"))
             Task { [weak self] in
-                await self?.refreshCoreVersionAfterUpgradeIfPossible()
+                await self?.restoreCoreStateAfterRestartOrUpgrade(
+                    settingsOverlay: settingsOverlay,
+                    previousVersion: previousVersion,
+                    tunStack: tunStack,
+                    syncingKey: "core-upgrade-overlay")
             }
         case let .alreadyLatest(version):
             if let version, !version.isEmpty {
@@ -128,20 +222,105 @@ extension AppViewModel {
         }
     }
 
-    private func refreshCoreVersionAfterUpgradeIfPossible() async {
+    private func restoreCoreStateAfterRestartOrUpgrade(
+        settingsOverlay: EditableSettingsSnapshot?,
+        previousVersion: String?,
+        tunStack: String?,
+        syncingKey: String) async
+    {
+        let normalizedPreviousVersion = previousVersion?.trimmedNonEmpty
+        var sawRestart = false
+
         do {
             try await Task.sleep(nanoseconds: 750_000_000)
         } catch {
+            self.preserveLocalSettingsOnNextSync = false
             return
         }
 
-        guard !Task.isCancelled else { return }
+        for attempt in 0..<20 {
+            guard !Task.isCancelled else {
+                self.preserveLocalSettingsOnNextSync = false
+                return
+            }
 
-        do {
-            let versionInfo: VersionInfo = try await self.clientOrThrow().request(.version)
-            guard !Task.isCancelled else { return }
-            self.version = versionInfo.version
-        } catch {}
+            do {
+                let versionInfo: VersionInfo = try await self.clientOrThrow().request(.version)
+                guard !Task.isCancelled else {
+                    self.preserveLocalSettingsOnNextSync = false
+                    return
+                }
+                let fetchedVersion = versionInfo.version.trimmed
+                self.version = versionInfo.version
+
+                let versionChanged = normalizedPreviousVersion != nil && fetchedVersion != normalizedPreviousVersion
+                if versionChanged || sawRestart || attempt >= 3 {
+                    break
+                }
+            } catch {
+                sawRestart = true
+            }
+
+            do {
+                try await Task.sleep(nanoseconds: 400_000_000)
+            } catch {
+                self.preserveLocalSettingsOnNextSync = false
+                return
+            }
+        }
+
+        guard !Task.isCancelled else {
+            self.preserveLocalSettingsOnNextSync = false
+            return
+        }
+
+        if let settingsOverlay {
+            self.preserveLocalSettingsOnNextSync = true
+            await self.restoreSettingsOverlayAfterMaintenance(
+                settingsOverlay,
+                syncingKey: syncingKey,
+                tunStack: tunStack,
+                deferIfUnreachable: !self.isRemoteTarget)
+        } else {
+            self.preserveLocalSettingsOnNextSync = false
+        }
+
+        await self.refreshProxyGroups()
+    }
+
+    private func restoreSettingsOverlayAfterMaintenance(
+        _ overlay: EditableSettingsSnapshot,
+        syncingKey: String,
+        tunStack: String?,
+        deferIfUnreachable: Bool = false) async
+    {
+        guard self.isRemoteTarget || self.isRuntimeRunning else {
+            self.preserveLocalSettingsOnNextSync = false
+            return
+        }
+
+        if let tunStack {
+            guard let body = await self.editableSettingsOverlayBody(overlay, tunStack: tunStack) else {
+                self.preserveLocalSettingsOnNextSync = false
+                return
+            }
+            _ = await self.patchConfigBody(
+                body,
+                syncingKey: syncingKey,
+                successMessage: "",
+                syncSystemProxyPort: !self.isRemoteTarget)
+            return
+        }
+
+        if deferIfUnreachable {
+            await self.syncEditableSettingsOverlayForCoreBootstrap(overlay, syncingKey: syncingKey)
+        } else {
+            _ = await self.applyEditableSettingsOverlay(
+                overlay,
+                syncingKey: syncingKey,
+                successMessage: "",
+                syncSystemProxyPort: !self.isRemoteTarget)
+        }
     }
 
     private func coreUpgradeState(from response: CoreUpgradeResponse) -> CoreUpgradeState {
@@ -211,8 +390,8 @@ extension AppViewModel {
     }
 
     private func latestVersion(in message: String) -> String? {
-        let pattern = #"v?\d+(?:\.\d+)+"#
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+        let pattern = #"(?:alpha-[0-9a-f]+|v?\d+(?:\.\d+)+)"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
         let range = NSRange(message.startIndex..<message.endIndex, in: message)
         guard let match = regex.matches(in: message, range: range).last,
               let swiftRange = Range(match.range, in: message)
@@ -256,6 +435,11 @@ extension AppViewModel {
 
     func refreshLatestAppRelease() async {
         guard !self.isLatestAppReleaseCheckInFlight else { return }
+        if let lastCheck = self.lastLatestAppReleaseCheckAt,
+           Date().timeIntervalSince(lastCheck) < self.latestAppReleaseCheckInterval
+        {
+            return
+        }
 
         self.isLatestAppReleaseCheckInFlight = true
         defer {
@@ -265,10 +449,12 @@ extension AppViewModel {
         do {
             let release = try await AppReleaseService.fetchLatestRelease(currentVersion: self.currentAppVersionText)
             guard !Task.isCancelled else { return }
+            self.lastLatestAppReleaseCheckAt = Date()
             guard self.latestAppReleaseInfo != release else { return }
             self.latestAppReleaseInfo = release
         } catch {
             guard !Task.isCancelled else { return }
+            self.lastLatestAppReleaseCheckAt = Date()
         }
     }
 }

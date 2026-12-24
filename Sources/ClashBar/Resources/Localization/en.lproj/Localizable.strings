@@ -447,3 +447,12 @@
 "app.memoryguard.tripped" = "Kernel memory stayed above %d MB after %d automatic restarts; memory guard is now disabled.";
 "ui.banner.memory_guard.restarted" = "Memory Guard Restarted Core";
 "ui.banner.memory_guard.tripped" = "Memory Guard Disabled";
+"ui.settings.core_channel" = "Core Upgrade Channel";
+"ui.settings.core_channel.release" = "Release";
+"ui.settings.core_channel.alpha" = "Alpha";
+"ui.action.trigger_gc" = "Free Core Memory";
+"ui.action.upgrade_ui" = "Update WebUI";
+"log.action_name.trigger_gc" = "Core memory GC";
+"log.action_name.upgrade_ui" = "Update WebUI";
+"log.action_name.restart_remote_core" = "Restart remote core";
+"app.memoryguard.gc_triggered" = "Memory Guard: usage exceeded %d MB, running Go GC before restarting.";

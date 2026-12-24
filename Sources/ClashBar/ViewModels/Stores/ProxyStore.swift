@@ -57,12 +57,24 @@ final class ProxyStore: ObservableObject {
         willSet { self.publishChangeIfNeeded(current: self.rulesCount, next: newValue) }
     }
 
+    private(set) var rulesRevision: Int = 0
+
     var ruleProviders: [String: ProviderDetail] = [:] {
-        willSet { self.publishChangeIfNeeded(current: self.ruleProviders, next: newValue) }
+        willSet {
+            if self.ruleProviders != newValue {
+                self.rulesRevision &+= 1
+            }
+            self.publishChangeIfNeeded(current: self.ruleProviders, next: newValue)
+        }
     }
 
     var ruleItems: [RuleItem] = [] {
-        willSet { self.publishChangeIfNeeded(current: self.ruleItems, next: newValue) }
+        willSet {
+            if self.ruleItems != newValue {
+                self.rulesRevision &+= 1
+            }
+            self.publishChangeIfNeeded(current: self.ruleItems, next: newValue)
+        }
     }
 
     var isRuleProvidersRefreshing = false {

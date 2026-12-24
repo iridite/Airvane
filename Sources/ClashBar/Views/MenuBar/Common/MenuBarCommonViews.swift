@@ -134,7 +134,8 @@ extension MenuBarRootView {
     }
 
     var isFooterCoreUpgradeEnabled: Bool {
-        self.appViewModel.isRuntimeRunning && !self.appViewModel.isCoreUpgradeInFlight
+        SystemTabViewModel.maintenanceActionEnabled(session: self.appViewModel)
+            && !self.appViewModel.isCoreUpgradeInFlight
     }
 
     var footerCoreUpgradeButtonTitle: String {

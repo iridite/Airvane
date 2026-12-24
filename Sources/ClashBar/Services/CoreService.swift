@@ -168,7 +168,10 @@ private final class ProcessOutputBox: @unchecked Sendable {
 }
 
 final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
-    private(set) var status: CoreLifecycleStatus = .stopped
+    private var _status: CoreLifecycleStatus = .stopped
+    var status: CoreLifecycleStatus {
+        self.lock.withLock { self._status }
+    }
     private var process: Process?
     private var stdoutHandle: FileHandle?
     private var stderrHandle: FileHandle?
@@ -234,19 +237,26 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
         let outputPipe = Pipe()
         proc.standardOutput = outputPipe
         proc.standardError = outputPipe
+
+        do {
+            try proc.run()
+        } catch {
+            try? outputPipe.fileHandleForWriting.close()
+            try? outputPipe.fileHandleForReading.close()
+            throw MihomoConfigValidationError.launchFailed("Failed to run mihomo -t: \(error.localizedDescription)")
+        }
+
+        // Close parent's write end so the reader sees EOF immediately when the child exits.
+        try? outputPipe.fileHandleForWriting.close()
+
         let outputBox = ProcessOutputBox()
         let outputDrainGroup = DispatchGroup()
         outputDrainGroup.enter()
         DispatchQueue.global(qos: .userInitiated).async {
             let outputData = outputPipe.fileHandleForReading.readDataToEndOfFile()
+            try? outputPipe.fileHandleForReading.close()
             outputBox.store(outputData)
             outputDrainGroup.leave()
-        }
-
-        do {
-            try proc.run()
-        } catch {
-            throw MihomoConfigValidationError.launchFailed("Failed to run mihomo -t: \(error.localizedDescription)")
         }
 
         let didExit = self.waitForProcessExit(proc, timeout: self.configValidationTimeout)
@@ -293,7 +303,7 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
 
         self.lock.withLock {
             self.intentionalStop = false
-            self.status = .starting
+            self._status = .starting
         }
 
         let binary = try resolveMihomoBinary()
@@ -310,8 +320,10 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
         let stderr = Pipe()
         proc.standardOutput = stdout
         proc.standardError = stderr
-        self.stdoutHandle = stdout.fileHandleForReading
-        self.stderrHandle = stderr.fileHandleForReading
+        self.lock.withLock {
+            self.stdoutHandle = stdout.fileHandleForReading
+            self.stderrHandle = stderr.fileHandleForReading
+        }
 
         self.wireLogPipe(stdout.fileHandleForReading)
         self.wireLogPipe(stderr.fileHandleForReading)
@@ -324,9 +336,10 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
 
         do {
             try proc.run()
+            let runningStatus = CoreLifecycleStatus.running(pid: proc.processIdentifier)
             self.lock.withLock {
                 self.process = proc
-                self.status = .running(pid: proc.processIdentifier)
+                self._status = runningStatus
             }
             let startMessage =
                 "[mihomo started] pid=\(proc.processIdentifier) " +
@@ -334,11 +347,11 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
                 "binary=\(binary) " +
                 "workdir=\(workingDirectoryURL.path)"
             self.onLog?(startMessage)
-            return self.status
+            return runningStatus
         } catch {
             let reason = "Failed to launch mihomo: \(error.localizedDescription)"
             self.lock.withLock {
-                self.status = .failed(reason: reason)
+                self._status = .failed(reason: reason)
                 self.intentionalStop = false
                 self.releasePipeHandlesLocked()
             }
@@ -362,7 +375,7 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
 
         guard let running else {
             self.lock.withLock {
-                self.status = .stopped
+                self._status = .stopped
                 self.intentionalStop = false
                 self.releasePipeHandlesLocked()
             }
@@ -396,7 +409,7 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
 
         guard let running, running.isRunning else {
             self.lock.withLock {
-                self.status = .stopped
+                self._status = .stopped
                 self.intentionalStop = false
                 self.releasePipeHandlesLocked()
             }
@@ -445,7 +458,7 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
             let intentional = self.intentionalStop
             self.intentionalStop = false
             self.process = nil
-            self.status = .stopped
+            self._status = .stopped
             self.releasePipeHandlesLocked()
             return (true, intentional)
         }

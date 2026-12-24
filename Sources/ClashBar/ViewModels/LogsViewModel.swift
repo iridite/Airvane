@@ -44,7 +44,7 @@ final class LogsViewModel: ObservableObject {
 
     func updateVisibleLogs(
         from logs: [AppErrorLogEntry],
-        searchTextContent: @escaping (AppErrorLogEntry) -> String,
+        sourceLabel: @escaping (AppLogSource) -> String,
         normalizedLevel: @escaping (String) -> String,
         levelFilter: @escaping (String) -> LogLevelFilter)
     {
@@ -54,17 +54,28 @@ final class LogsViewModel: ObservableObject {
         let isShowingAllLevels = self.selectedLevels.isEmpty
         let isShowingAll = trimmedKeyword.isEmpty && isShowingAllSources && isShowingAllLevels
 
-        let matched: [AppErrorLogEntry] = if isShowingAll {
-            activeSource
+        let matched: [AppErrorLogEntry]
+        if isShowingAll {
+            matched = activeSource
         } else {
-            activeSource.filter { log in
+            let cachedSourceLabels = trimmedKeyword.isEmpty
+                ? [:]
+                : Dictionary(uniqueKeysWithValues: AppLogSource.allCases.map { ($0, sourceLabel($0)) })
+            matched = activeSource.filter { log in
                 guard isShowingAllSources || self.selectedSources.contains(log.source) else { return false }
-                guard trimmedKeyword.isEmpty || searchTextContent(log).localizedStandardContains(trimmedKeyword)
-                else {
-                    return false
+                let level = (!isShowingAllLevels || !trimmedKeyword.isEmpty) ? normalizedLevel(log.level) : ""
+                guard isShowingAllLevels || self.selectedLevels.contains(levelFilter(level)) else { return false }
+                guard !trimmedKeyword.isEmpty else { return true }
+                if log.message.localizedStandardContains(trimmedKeyword) {
+                    return true
                 }
-                return isShowingAllLevels || self.selectedLevels
-                    .contains(levelFilter(normalizedLevel(log.level)))
+                if level.localizedStandardContains(trimmedKeyword) {
+                    return true
+                }
+                if let label = cachedSourceLabels[log.source], label.localizedStandardContains(trimmedKeyword) {
+                    return true
+                }
+                return ValueFormatter.dateTime(log.timestamp).localizedStandardContains(trimmedKeyword)
             }
         }
 

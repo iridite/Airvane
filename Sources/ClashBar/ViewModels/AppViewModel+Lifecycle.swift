@@ -298,6 +298,10 @@ extension AppViewModel {
 
     func performPrimaryCoreAction() async {
         guard !isCoreActionProcessing else { return }
+        if self.isRemoteTarget {
+            await self.restartRemoteCore()
+            return
+        }
         if isRuntimeRunning {
             await self.restartCore()
         } else {

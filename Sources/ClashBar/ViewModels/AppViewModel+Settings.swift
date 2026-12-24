@@ -221,12 +221,9 @@ extension AppViewModel {
         self.deferredEditableSettingsOverlay = nil
     }
 
-    @discardableResult
-    func applyEditableSettingsOverlay(
+    func editableSettingsOverlayBody(
         _ overlay: EditableSettingsSnapshot,
-        syncingKey: String,
-        successMessage: String,
-        syncSystemProxyPort: Bool = true) async -> Bool
+        tunStack: String? = nil) async -> [String: ConfigPatchValue]?
     {
         let fallback = lastSyncedEditableSettings
         let resolvedLogLevel = overlay.logLevel.trimmed.isEmpty
@@ -236,7 +233,7 @@ extension AppViewModel {
         guard ConfigLogLevel(rawValue: resolvedLogLevel) != nil else {
             settingsErrorMessage = tr("app.settings.error.overlay_invalid_log_level", resolvedLogLevel)
             settingsSavedMessage = nil
-            return false
+            return nil
         }
 
         let resolvedPortFields = [
@@ -258,7 +255,7 @@ extension AppViewModel {
             fields: resolvedPortFields,
             errorMessageKey: "app.settings.error.overlay_port_range",
             skipEmptyValues: true)
-        else { return false }
+        else { return nil }
 
         var body: [String: ConfigPatchValue] = [
             "mode": .string(overlay.mode.rawValue),
@@ -267,11 +264,25 @@ extension AppViewModel {
             "tcp-concurrent": .bool(overlay.tcpConcurrent),
             "log-level": .string(resolvedLogLevel),
         ]
-        let tunBody = await self.tunOverlayPatchBody(enabled: overlay.tunEnabled)
+        var tunBody = await self.tunOverlayPatchBody(enabled: overlay.tunEnabled)
+        if overlay.tunEnabled, let explicitStack = tunStack?.trimmedNonEmpty {
+            tunBody["stack"] = .string(explicitStack)
+        }
         body["tun"] = .object(tunBody)
         for (key, value) in portBody {
             body[key] = value
         }
+        return body
+    }
+
+    @discardableResult
+    func applyEditableSettingsOverlay(
+        _ overlay: EditableSettingsSnapshot,
+        syncingKey: String,
+        successMessage: String,
+        syncSystemProxyPort: Bool = true) async -> Bool
+    {
+        guard let body = await self.editableSettingsOverlayBody(overlay) else { return false }
 
         return await self.patchConfigBody(
             body,

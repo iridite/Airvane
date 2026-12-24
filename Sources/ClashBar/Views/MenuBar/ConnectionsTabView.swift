@@ -275,6 +275,8 @@ struct ConnectionsTabView: TranslatingView {
     @ViewBuilder
     private func connectionRowContextMenu(_ conn: ConnectionSummary) -> some View {
         Button(role: .destructive) {
+            self.viewModel.removePausedConnection(id: conn.id)
+            self.refreshData()
             Task { await self.appViewModel.closeConnection(id: conn.id) }
         } label: {
             Label(self.tr("ui.action.close_connection"), systemImage: "xmark.circle")

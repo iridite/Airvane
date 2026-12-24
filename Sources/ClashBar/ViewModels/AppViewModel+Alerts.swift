@@ -28,6 +28,7 @@ extension AppViewModel {
         informative: String,
         buttons: [String],
         accessory: NSView? = nil,
+        cancelResponse: NSApplication.ModalResponse? = nil,
         autoDismissAfter seconds: TimeInterval? = nil) async -> NSApplication.ModalResponse
     {
         self.prepareModalWindowPresentation()
@@ -37,6 +38,7 @@ extension AppViewModel {
             informative: informative,
             buttons: buttons,
             accessory: accessory,
+            cancelResponse: cancelResponse,
             level: Self.alertWindowLevel,
             autoDismissAfter: seconds)
     }
@@ -93,7 +95,8 @@ extension AppViewModel {
                 message: title,
                 informative: informative,
                 buttons: [okTitle, copyTitle],
-                accessory: accessory)
+                accessory: accessory,
+                cancelResponse: .alertFirstButtonReturn)
             if response == .alertSecondButtonReturn {
                 let pasteboard = NSPasteboard.general
                 pasteboard.clearContents()
@@ -192,6 +195,7 @@ private final class AlertWindowController: NSObject, NSWindowDelegate {
 
     private struct ActiveSession {
         let panel: AlertPanel
+        let cancelResponse: NSApplication.ModalResponse
         var continuation: CheckedContinuation<NSApplication.ModalResponse, Never>?
         var autoDismissTask: Task<Void, Never>?
         var visibilityGuardTask: Task<Void, Never>?
@@ -205,39 +209,53 @@ private final class AlertWindowController: NSObject, NSWindowDelegate {
         informative: String,
         buttons: [String],
         accessory: NSView?,
+        cancelResponse: NSApplication.ModalResponse?,
         level: NSWindow.Level,
         autoDismissAfter: TimeInterval?) async -> NSApplication.ModalResponse
     {
-        if self.activeSession != nil {
-            self.finishActiveSession(with: .alertSecondButtonReturn)
+        if let existing = self.activeSession {
+            self.finishActiveSession(with: existing.cancelResponse)
         }
 
         return await withCheckedContinuation { continuation in
             let buttonTitles = buttons.isEmpty ? ["OK"] : buttons
+            let resolvedCancelResponse: NSApplication.ModalResponse = cancelResponse ?? (
+                buttonTitles.count > 1 ? .alertSecondButtonReturn : .alertFirstButtonReturn
+            )
+            let cancelButtonIndex: Int? = if resolvedCancelResponse == .alertFirstButtonReturn {
+                0
+            } else if resolvedCancelResponse == .alertSecondButtonReturn, buttonTitles.count > 1 {
+                1
+            } else {
+                nil
+            }
+
             let panel = self.buildPanel(
                 style: style,
                 message: message,
                 informative: informative,
                 buttons: buttonTitles,
+                cancelButtonIndex: cancelButtonIndex,
                 accessory: accessory,
                 level: level)
 
-            let cancelResponse: NSApplication.ModalResponse = buttonTitles.count > 1
-                ? .alertSecondButtonReturn
-                : .alertFirstButtonReturn
-
             panel.delegate = self
             panel.onCancel = { [weak self] in
-                self?.finishActiveSession(with: cancelResponse)
+                self?.finishActiveSession(with: resolvedCancelResponse)
             }
 
-            var session = ActiveSession(panel: panel, continuation: continuation)
+            var session = ActiveSession(
+                panel: panel,
+                cancelResponse: resolvedCancelResponse,
+                continuation: continuation)
 
             if let autoDismissAfter, autoDismissAfter > 0 {
                 session.autoDismissTask = Task { @MainActor [weak self] in
                     try? await Task.sleep(nanoseconds: UInt64(autoDismissAfter * 1_000_000_000))
-                    guard !Task.isCancelled else { return }
-                    self?.finishActiveSession(with: cancelResponse)
+                    guard !Task.isCancelled, let self, let current = self.activeSession,
+                          current.panel === panel
+                    else { return }
+                    self.finishActiveSession(with: resolvedCancelResponse)
                 }
             }
 
@@ -247,7 +265,7 @@ private final class AlertWindowController: NSObject, NSWindowDelegate {
                       current.panel === panel
                 else { return }
                 if !current.panel.isVisible {
-                    self.finishActiveSession(with: cancelResponse)
+                    self.finishActiveSession(with: resolvedCancelResponse)
                 }
             }
 
@@ -269,7 +287,7 @@ private final class AlertWindowController: NSObject, NSWindowDelegate {
               let session = self.activeSession,
               session.panel === window
         else { return }
-        self.finishActiveSession(with: .alertSecondButtonReturn)
+        self.finishActiveSession(with: session.cancelResponse)
     }
 
     private func finishActiveSession(with response: NSApplication.ModalResponse) {
@@ -289,6 +307,7 @@ private final class AlertWindowController: NSObject, NSWindowDelegate {
         message: String,
         informative: String,
         buttons: [String],
+        cancelButtonIndex: Int?,
         accessory: NSView?,
         level: NSWindow.Level) -> AlertPanel
     {
@@ -365,7 +384,7 @@ private final class AlertWindowController: NSObject, NSWindowDelegate {
             button.tag = NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + index
             if index == 0 {
                 button.keyEquivalent = "\r"
-            } else if index == 1 {
+            } else if index == cancelButtonIndex {
                 button.keyEquivalent = "\u{1b}"
             }
             buttonRow.addArrangedSubview(button)

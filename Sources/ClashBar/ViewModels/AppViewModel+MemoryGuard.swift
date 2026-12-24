@@ -1,15 +1,18 @@
 import Foundation
 
-/// Pure memory-guard state machine: D=5 consecutive samples above threshold -> restart,
-/// 600s cooldown between restarts, max M=3 restarts before tripping for the current session,
-/// and automatic counter reset after D consecutive below-threshold samples post-cooldown.
+/// Pure two-stage memory-guard state machine:
+/// Stage 1: D=5 consecutive samples above threshold -> trigger Go runtime GC (`PUT /gc`) and wait 15s.
+/// Stage 2: If usage stays above threshold after GC grace period -> restart core (600s cooldown, max M=3 restarts
+/// before tripping for the current session, automatic reset after D below-threshold samples post-cooldown).
 struct MemoryGuardEngine: Equatable {
     static let debounceSamples = 5
+    static let gcGracePeriod: TimeInterval = 15
     static let cooldown: TimeInterval = 600
     static let maxRestarts = 3
 
     enum Decision: Equatable {
         case none
+        case gc
         case restart
         case trip
     }
@@ -19,6 +22,8 @@ struct MemoryGuardEngine: Equatable {
         var belowThresholdStreak = 0
         var consecutiveRestarts = 0
         var cooldownUntil: TimeInterval = 0
+        var gcAttemptedForCurrentSpike = false
+        var gcGraceUntil: TimeInterval = 0
         var tripped = false
     }
 
@@ -29,10 +34,23 @@ struct MemoryGuardEngine: Equatable {
         guard !self.state.tripped, self.thresholdBytes > 0 else { return .none }
         if bytes > self.thresholdBytes {
             self.state.belowThresholdStreak = 0
+            if now < self.state.gcGraceUntil {
+                return .none
+            }
             self.state.overThresholdStreak += 1
             guard self.state.overThresholdStreak >= Self.debounceSamples,
                   now >= self.state.cooldownUntil
             else { return .none }
+
+            if !self.state.gcAttemptedForCurrentSpike {
+                self.state.gcAttemptedForCurrentSpike = true
+                self.state.gcGraceUntil = now + Self.gcGracePeriod
+                self.state.overThresholdStreak = 0
+                return .gc
+            }
+
+            self.state.gcAttemptedForCurrentSpike = false
+            self.state.gcGraceUntil = 0
             self.state.consecutiveRestarts += 1
             if self.state.consecutiveRestarts > Self.maxRestarts {
                 self.state.tripped = true
@@ -44,6 +62,8 @@ struct MemoryGuardEngine: Equatable {
         }
 
         self.state.overThresholdStreak = 0
+        self.state.gcAttemptedForCurrentSpike = false
+        self.state.gcGraceUntil = 0
         guard self.state.consecutiveRestarts > 0, now >= self.state.cooldownUntil else {
             self.state.belowThresholdStreak = 0
             return .none
@@ -85,6 +105,12 @@ extension AppViewModel {
         switch decision {
         case .none:
             break
+        case .gc:
+            let mb = self.memoryGuardThresholdMB
+            self.appendLog(level: "info", message: self.tr("app.memoryguard.gc_triggered", mb))
+            Task { [weak self] in
+                await self?.triggerCoreGC(silent: true)
+            }
         case .restart:
             let mb = self.memoryGuardThresholdMB
             self.appendLog(level: "warning", message: self.tr("app.memoryguard.restarted", mb))

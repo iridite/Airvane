@@ -257,7 +257,11 @@ private struct RemoteMachineRowView: View {
                     hovered: self.isHoveringDelete,
                     destructive: true)
                 {
+                    let wasActive = isActive
                     self.store.removeMachine(id: self.machine.id)
+                    if wasActive {
+                        self.onSwitchTarget(.local)
+                    }
                 }
                 .onHover { self.isHoveringDelete = $0 }
             }

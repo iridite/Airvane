@@ -236,6 +236,15 @@ struct SystemTabView: TranslatingView {
         }
     }
 
+    func coreUpgradeChannelLabel(_ channel: CoreUpgradeChannel) -> String {
+        switch channel {
+        case .release:
+            self.tr("ui.settings.core_channel.release")
+        case .alpha:
+            self.tr("ui.settings.core_channel.alpha")
+        }
+    }
+
     func appearanceModeLabel(_ mode: AppAppearanceMode) -> String {
         switch mode {
         case .system:
@@ -262,7 +271,7 @@ struct SystemTabView: TranslatingView {
     }
 
     var geoUpdateActionEnabled: Bool {
-        self.appViewModel.isRuntimeRunning && !self.appViewModel.isGeoUpdateInFlight
+        self.maintenanceActionEnabled && !self.appViewModel.isGeoUpdateInFlight
     }
 
     var geoUpdateFeedbackSymbol: String? {
@@ -528,6 +537,14 @@ struct SystemTabView: TranslatingView {
                         isOn: item.isOn,
                         isDisabled: self.appViewModel.isCoreSettingSyncing)
                 }
+                self.settingsSelectionRow(.init(
+                    title: self.tr("ui.settings.core_channel"),
+                    symbol: "arrow.triangle.branch",
+                    valueText: self.coreUpgradeChannelLabel(self.appViewModel.coreUpgradeChannel),
+                    options: CoreUpgradeChannel.allCases,
+                    optionTitle: self.coreUpgradeChannelLabel,
+                    isSelected: { self.appViewModel.coreUpgradeChannel == $0 },
+                    onSelect: { self.appViewModel.coreUpgradeChannel = $0 }))
             }
 
             VStack(spacing: 0) {
@@ -596,46 +613,96 @@ struct SystemTabView: TranslatingView {
                         .controlSize(.small)
                     }
 
-                    Button {
-                        Task { await self.appViewModel.runExitRegionCheck() }
-                    } label: {
-                        HStack(spacing: T.space4) {
-                            if self.appViewModel.isExitRegionCheckInFlight {
-                                ProgressView()
-                                    .controlSize(.mini)
-                                    .frame(width: 14, height: 14)
-                            } else {
-                                Image(systemName: "globe.badge.chevron.backward")
+                    HStack(spacing: T.space6) {
+                        Button {
+                            Task { await self.appViewModel.triggerCoreGC() }
+                        } label: {
+                            HStack(spacing: T.space4) {
+                                if self.appViewModel.isCoreGCInFlight {
+                                    ProgressView()
+                                        .controlSize(.mini)
+                                        .frame(width: 14, height: 14)
+                                } else {
+                                    Image(systemName: "memorychip")
+                                }
+                                Text(self.tr("ui.action.trigger_gc"))
+                                    .lineLimit(1)
                             }
-                            Text(self.tr("ui.action.check_exit_region"))
+                            .frame(maxWidth: .infinity, alignment: .center)
                         }
-                        .frame(maxWidth: .infinity, alignment: .center)
-                    }
-                    .appBorderedButtonStyle()
-                    .controlSize(.small)
-                    .disabled(!self.appViewModel.isRuntimeRunning || self.appViewModel.isExitRegionCheckInFlight)
+                        .appBorderedButtonStyle()
+                        .controlSize(.small)
+                        .disabled(!self.maintenanceActionEnabled || self.appViewModel.isCoreGCInFlight)
+                        .opacity((self.maintenanceActionEnabled && !self.appViewModel.isCoreGCInFlight) ? 1 : 0.62)
 
-                    if let report = self.appViewModel.exitRegionReport {
-                        VStack(alignment: .leading, spacing: T.space2) {
-                            Text(report.primaryLine)
-                                .font(.app(size: T.FontSize.caption, weight: .medium))
-                                .foregroundStyle(nativePrimaryLabel)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                            Text(report.aiStatusLine)
-                                .font(.app(size: T.FontSize.caption, weight: .semibold))
-                                .foregroundStyle(
-                                    report.hasRegionRestriction
-                                        ? nativeCritical.opacity(T.Opacity.solid)
-                                        : nativePositive.opacity(T.Opacity.solid))
-                                .lineLimit(1)
+                        if self.appViewModel.hasConfiguredExternalUI {
+                            Button {
+                                Task { await self.appViewModel.upgradeExternalUI() }
+                            } label: {
+                                HStack(spacing: T.space4) {
+                                    if self.appViewModel.isExternalUIUpgradeInFlight {
+                                        ProgressView()
+                                            .controlSize(.mini)
+                                            .frame(width: 14, height: 14)
+                                    } else {
+                                        Image(systemName: "safari")
+                                    }
+                                    Text(self.tr("ui.action.upgrade_ui"))
+                                        .lineLimit(1)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .center)
+                            }
+                            .appBorderedButtonStyle()
+                            .controlSize(.small)
+                            .disabled(!self.maintenanceActionEnabled || self.appViewModel.isExternalUIUpgradeInFlight)
+                            .opacity(
+                                (self.maintenanceActionEnabled && !self.appViewModel.isExternalUIUpgradeInFlight)
+                                    ? 1 : 0.62)
                         }
-                        .padding(.horizontal, T.space6)
-                        .padding(.vertical, T.space4)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background {
-                            RoundedRectangle(cornerRadius: T.cornerRadius, style: .continuous)
-                                .fill(nativeControlFill)
+                    }
+
+                    if !isRemote {
+                        Button {
+                            Task { await self.appViewModel.runExitRegionCheck() }
+                        } label: {
+                            HStack(spacing: T.space4) {
+                                if self.appViewModel.isExitRegionCheckInFlight {
+                                    ProgressView()
+                                        .controlSize(.mini)
+                                        .frame(width: 14, height: 14)
+                                } else {
+                                    Image(systemName: "globe.badge.chevron.backward")
+                                }
+                                Text(self.tr("ui.action.check_exit_region"))
+                            }
+                            .frame(maxWidth: .infinity, alignment: .center)
+                        }
+                        .appBorderedButtonStyle()
+                        .controlSize(.small)
+                        .disabled(!self.appViewModel.isRuntimeRunning || self.appViewModel.isExitRegionCheckInFlight)
+
+                        if let report = self.appViewModel.exitRegionReport {
+                            VStack(alignment: .leading, spacing: T.space2) {
+                                Text(report.primaryLine)
+                                    .font(.app(size: T.FontSize.caption, weight: .medium))
+                                    .foregroundStyle(nativePrimaryLabel)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                                Text(report.aiStatusLine)
+                                    .font(.app(size: T.FontSize.caption, weight: .semibold))
+                                    .foregroundStyle(
+                                        report.hasRegionRestriction
+                                            ? nativeCritical.opacity(T.Opacity.solid)
+                                            : nativePositive.opacity(T.Opacity.solid))
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, T.space6)
+                            .padding(.vertical, T.space4)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background {
+                                RoundedRectangle(cornerRadius: T.cornerRadius, style: .continuous)
+                                    .fill(nativeControlFill)
+                            }
                         }
                     }
                 }

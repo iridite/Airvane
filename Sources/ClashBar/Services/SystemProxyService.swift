@@ -538,6 +538,7 @@ struct SystemProxyService {
             let connection = self.makeConnection()
 
             guard let helper = connection.remoteObjectProxyWithErrorHandler({ _ in
+                connection.invalidate()
                 semaphore.signal()
             }) as? ProxyHelperProtocol else {
                 connection.invalidate()

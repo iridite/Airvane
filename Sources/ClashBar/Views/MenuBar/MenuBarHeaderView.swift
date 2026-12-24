@@ -83,6 +83,8 @@ struct MenuBarHeaderView: TranslatingView {
                     self.appViewModel.togglePinned()
                 }
 
+                let canPrimaryCoreAction = (!self.appViewModel.isRemoteTarget || self.appViewModel.isRuntimeRunning)
+                    && self.appViewModel.isPrimaryCoreActionEnabled
                 self.compactTopIcon(
                     "arrow.clockwise",
                     label: self.appViewModel.primaryCoreActionLabel,
@@ -90,9 +92,8 @@ struct MenuBarHeaderView: TranslatingView {
                 {
                     await self.appViewModel.performPrimaryCoreAction()
                 }
-                .disabled(self.appViewModel.isRemoteTarget || !self.appViewModel.isPrimaryCoreActionEnabled)
-                .opacity((self.appViewModel.isRemoteTarget || !self.appViewModel.isPrimaryCoreActionEnabled) ? 1 * 0.6 :
-                    1)
+                .disabled(!canPrimaryCoreAction)
+                .opacity(canPrimaryCoreAction ? 1 : 0.6)
 
                 self.compactTopIcon(
                     self.appViewModel.isRuntimeRunning ? "stop.circle" : "play.circle",

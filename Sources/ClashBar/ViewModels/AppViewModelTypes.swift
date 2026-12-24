@@ -31,6 +31,15 @@ enum CoreActionState {
     case restarting
 }
 
+enum CoreUpgradeChannel: String, CaseIterable, Identifiable {
+    case release
+    case alpha
+
+    var id: String {
+        self.rawValue
+    }
+}
+
 enum CoreUpgradeState: Equatable {
     case idle
     case running

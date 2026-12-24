@@ -177,19 +177,36 @@ extension AppViewModel {
     }
 
     func runExitRegionCheck() async {
-        guard !self.isExitRegionCheckInFlight, self.isRuntimeRunning else { return }
+        guard !self.isRemoteTarget, !self.isExitRegionCheckInFlight, self.isRuntimeRunning else { return }
         self.isExitRegionCheckInFlight = true
         defer { self.isExitRegionCheckInFlight = false }
 
-        let port = self.effectiveMixedPort()
+        let port = self.effectiveLocalHTTPProxyPort()
         let report = await ExitRegionCheckService.run(proxyHost: "127.0.0.1", proxyPort: port)
+        guard !self.isRemoteTarget else { return }
         self.exitRegionReport = report
         self.appendLog(
             level: report.hasRegionRestriction ? "warning" : "info",
             message: tr("log.diagnostics.exit_region", report.primaryLine, report.aiStatusLine))
     }
 
-    func refreshGroupLatency(_ group: ProxyGroup) async {
+    private func effectiveLocalHTTPProxyPort() -> Int {
+        if self.mixedPort > 0 {
+            return self.mixedPort
+        }
+        if let httpPort = self.port, httpPort > 0 {
+            return httpPort
+        }
+        if let configuredMixed = Int(self.settingsMixedPort.trimmed), (1...65535).contains(configuredMixed) {
+            return configuredMixed
+        }
+        if let configuredHTTP = Int(self.settingsPort.trimmed), (1...65535).contains(configuredHTTP) {
+            return configuredHTTP
+        }
+        return self.effectiveMixedPort()
+    }
+
+    func refreshGroupLatency(_ group: ProxyGroup, syncAfterMeasurement: Bool = true) async {
         groupLatencyLoading.insert(group.name)
         defer { groupLatencyLoading.remove(group.name) }
 
@@ -199,7 +216,10 @@ extension AppViewModel {
             let response: GroupDelayMeasurement = try await self.clientOrThrow().request(
                 .groupDelay(name: group.name, url: testURL, timeout: timeout))
             self.applyMeasuredNodeDelays(response.values)
-            await self.refreshProxyGroups()
+            if syncAfterMeasurement {
+                self.proxyStore.flushMeasuredDelays()
+                await self.refreshProxyGroups()
+            }
         }
     }
 
@@ -210,13 +230,16 @@ extension AppViewModel {
         let groups = includeHiddenGroups
             ? modeScopedGroups
             : modeScopedGroups.filter { $0.hidden != true }
+        guard !groups.isEmpty else { return }
         await withTaskGroup(of: Void.self) { taskGroup in
             for group in groups {
                 taskGroup.addTask { [weak self] in
-                    await self?.refreshGroupLatency(group)
+                    await self?.refreshGroupLatency(group, syncAfterMeasurement: false)
                 }
             }
         }
+        self.proxyStore.flushMeasuredDelays()
+        await self.refreshProxyGroups()
     }
 
     func isProxyLatencyTesting(group: String, node: String) -> Bool {
@@ -356,7 +379,7 @@ extension AppViewModel {
         if let externalUIName = externalUIName?.trimmedNonEmpty {
             path += "/\(self.encodedURLPathComponent(externalUIName))"
         }
-        components.path = path
+        components.percentEncodedPath = path
         components.query = nil
         components.fragment = nil
         return components.string ?? "\(self.normalizedControllerAddress(controller))\(path)"

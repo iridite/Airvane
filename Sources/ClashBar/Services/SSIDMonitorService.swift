@@ -30,6 +30,7 @@ enum SSIDMonitorServiceError: LocalizedError {
     }
 }
 
+@MainActor
 final class SSIDMonitorService: NSObject {
     typealias SnapshotHandler = @Sendable (SSIDMonitorSnapshot) -> Void
     typealias ErrorHandler = @Sendable (Error) -> Void
@@ -57,7 +58,7 @@ final class SSIDMonitorService: NSObject {
         super.init()
     }
 
-    deinit {
+    isolated deinit {
         self.stop()
     }
 
@@ -259,30 +260,45 @@ final class SSIDMonitorService: NSObject {
 }
 
 extension SSIDMonitorService: CLLocationManagerDelegate {
-    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        self.emitCurrentSnapshot()
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        Task { @MainActor [weak self] in
+            guard let self, self.isStarted else { return }
+            self.emitCurrentSnapshot()
+        }
     }
 }
 
 extension SSIDMonitorService: CWEventDelegate {
-    func clientConnectionInterrupted() {
-        self.emitCurrentSnapshot()
+    nonisolated func clientConnectionInterrupted() {
+        Task { @MainActor [weak self] in
+            guard let self, self.isStarted else { return }
+            self.emitCurrentSnapshot()
+        }
     }
 
-    func clientConnectionInvalidated() {
-        self.wifiClient.delegate = nil
-        self.monitoredEventTypesStarted.removeAll()
-        self.wifiClient = CWWiFiClient()
-        self.wifiClient.delegate = self
-        self.startMonitoringEventsIfNeeded()
-        self.emitCurrentSnapshot()
+    nonisolated func clientConnectionInvalidated() {
+        Task { @MainActor [weak self] in
+            guard let self, self.isStarted else { return }
+            self.wifiClient.delegate = nil
+            self.monitoredEventTypesStarted.removeAll()
+            self.wifiClient = CWWiFiClient()
+            self.wifiClient.delegate = self
+            self.startMonitoringEventsIfNeeded()
+            self.emitCurrentSnapshot()
+        }
     }
 
-    func ssidDidChangeForWiFiInterface(withName interfaceName: String) {
-        self.emitCurrentSnapshot()
+    nonisolated func ssidDidChangeForWiFiInterface(withName interfaceName: String) {
+        Task { @MainActor [weak self] in
+            guard let self, self.isStarted else { return }
+            self.emitCurrentSnapshot()
+        }
     }
 
-    func linkDidChangeForWiFiInterface(withName interfaceName: String) {
-        self.emitCurrentSnapshot()
+    nonisolated func linkDidChangeForWiFiInterface(withName interfaceName: String) {
+        Task { @MainActor [weak self] in
+            guard let self, self.isStarted else { return }
+            self.emitCurrentSnapshot()
+        }
     }
 }

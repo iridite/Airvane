@@ -5,7 +5,7 @@ import SwiftUI
 // swiftlint:disable:next type_name
 private typealias T = MenuBarLayoutTokens
 
-private final class FloatingPanel: NSPanel {
+final class FloatingPanel: NSPanel {
     override var canBecomeKey: Bool {
         true
     }
@@ -15,7 +15,7 @@ private final class FloatingPanel: NSPanel {
     }
 }
 
-private final class PassiveFloatingPanel: NSPanel {
+final class PassiveFloatingPanel: NSPanel {
     override var canBecomeKey: Bool {
         false
     }
@@ -42,213 +42,19 @@ private struct StatusItemPopoverRootView: View {
     }
 }
 
-private struct StatusItemBannerRootView: View {
-    let banner: StatusItemBanner
-
-    var body: some View {
-        ZStack {
-            HStack(spacing: 0) {
-                self.leadingBadge
-                    .frame(width: 48, alignment: .leading)
-
-                Spacer(minLength: 0)
-
-                self.successBadge
-                    .frame(width: 48, alignment: .trailing)
-            }
-
-            VStack(spacing: T.space4) {
-                Text(self.banner.title)
-                    .font(.app(size: T.FontSize.subheadline, weight: .semibold))
-                    .foregroundStyle(self.nativeSecondaryLabel)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-
-                self.detailLine
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 56)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .frame(
-            width: StatusItemController.bannerContentSize.width,
-            height: StatusItemController.bannerContentSize.height)
-        .background {
-            Capsule(style: .continuous)
-                .fill(.ultraThinMaterial)
-                .overlay {
-                    Capsule(style: .continuous)
-                        .fill(self.panelTint)
-                }
-        }
-        .overlay {
-            Capsule(style: .continuous)
-                .stroke(self.nativeControlBorder.opacity(0.78), lineWidth: 0.8)
-        }
-        .shadow(
-            color: self.nativeShadow.opacity(T.Shadow.standard.opacity * 1.12),
-            radius: 14,
-            x: 0,
-            y: 7)
-        .frame(
-            width: StatusItemController.bannerPanelSize.width,
-            height: StatusItemController.bannerPanelSize.height,
-            alignment: .center)
-    }
-
-    private var detailLine: some View {
-        HStack(spacing: 7) {
-            Text(self.banner.primaryDetail)
-                .font(.app(size: T.FontSize.body, weight: .semibold))
-                .foregroundStyle(self.nativePrimaryLabel)
-                .lineLimit(1)
-                .truncationMode(.middle)
-
-            if let secondaryDetail = self.banner.secondaryDetail?.trimmedNonEmpty {
-                Circle()
-                    .fill(self.nativeTertiaryLabel)
-                    .frame(width: 3, height: 3)
-
-                Text(secondaryDetail)
-                    .font(.app(size: T.FontSize.callout, weight: .medium))
-                    .foregroundStyle(self.nativeSecondaryLabel)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.82)
-        .frame(maxWidth: .infinity, alignment: .center)
-    }
-
-    @ViewBuilder
-    private var leadingBadge: some View {
-        if let brandImage = BrandIcon.image ?? BrandIcon.runImage {
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(self.logoBackground)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .stroke(self.iconBorder, lineWidth: 0.8)
-                }
-                .overlay {
-                    Image(nsImage: brandImage)
-                        .resizable()
-                        .interpolation(.high)
-                        .scaledToFit()
-                        .frame(width: 18, height: 18)
-                }
-                .frame(width: 34, height: 34)
-        } else {
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(self.logoBackground)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .stroke(self.iconBorder, lineWidth: 0.8)
-                }
-                .overlay {
-                    Image(systemName: self.banner.symbolName)
-                        .font(.app(size: T.FontSize.body, weight: .semibold))
-                        .foregroundStyle(self.iconForeground)
-                }
-                .frame(width: 34, height: 34)
-        }
-    }
-
-    private var successBadge: some View {
-        ZStack {
-            Circle()
-                .stroke(self.nativePositive.opacity(0.9), lineWidth: 2.2)
-                .background(
-                    Circle()
-                        .fill(self.nativePositive.opacity(0.12)))
-
-            Image(systemName: "checkmark")
-                .font(.app(size: T.FontSize.subheadline, weight: .bold))
-                .foregroundStyle(self.nativePositive.opacity(T.Opacity.solid))
-        }
-        .frame(width: 26, height: 26)
-    }
-
-    private var panelTint: Color {
-        self.nativeAccent.opacity(self.isDarkAppearance ? 0.04 : 0.025)
-    }
-
-    private var logoBackground: some ShapeStyle {
-        LinearGradient(
-            colors: [
-                self.nativeInfo.opacity(self.isDarkAppearance ? 0.24 : 0.16),
-                self.nativeAccent.opacity(self.isDarkAppearance ? 0.16 : 0.1),
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing)
-    }
-
-    private var iconBorder: Color {
-        self.nativeInfo.opacity(self.isDarkAppearance ? 0.22 : 0.16)
-    }
-
-    private var iconForeground: Color {
-        self.nativeInfo.opacity(T.Opacity.solid)
-    }
-}
-
-private enum PanelShortcutAction: Equatable {
-    case closeSidePopover
-    case closePanel
-    case selectTab(RootTab)
-    case focusSearch
-}
-
-@MainActor
-private final class QuickMenuActionTarget: NSObject {
-    private var actions: [Int: @MainActor () -> Void] = [:]
-    private var nextTag = 1
-
-    func makeItem(
-        title: String,
-        symbol: String? = nil,
-        isOn: Bool = false,
-        isEnabled: Bool = true,
-        action: @escaping @MainActor () -> Void) -> NSMenuItem
-    {
-        let item = NSMenuItem(title: title, action: #selector(self.invoke(_:)), keyEquivalent: "")
-        item.target = self
-        item.tag = self.nextTag
-        item.state = isOn ? .on : .off
-        item.isEnabled = isEnabled
-        if let symbol {
-            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-        }
-        self.actions[self.nextTag] = action
-        self.nextTag += 1
-        return item
-    }
-
-    @objc
-    private func invoke(_ sender: NSMenuItem) {
-        self.actions[sender.tag]?()
-    }
-}
-
 @MainActor
 final class StatusItemController: NSObject {
-    private let appViewModel: AppViewModel
+    let appViewModel: AppViewModel
     private let viewModel: StatusBarViewModel
-    private let statusItem: NSStatusItem
-    private let panel: FloatingPanel
-    private let bannerPanel: PassiveFloatingPanel
+    let statusItem: NSStatusItem
+    let panel: FloatingPanel
+    let bannerPanel: PassiveFloatingPanel
     private let statusContentView: StatusItemContentView
     private let popoverLayoutModel = PopoverLayoutModel()
     private let popoverFallbackMaxHeight: CGFloat = 640
-    private let popoverScreenPadding: CGFloat = 10
+    let popoverScreenPadding: CGFloat = 10
     private let panelTopSpacing: CGFloat = 0
-    private let panelHorizontalPadding: CGFloat = T.space8
-    private let bannerContentTopSpacing: CGFloat = 6
-    private var bannerTopSpacing: CGFloat {
-        self.bannerContentTopSpacing - Self.bannerShadowBleed
-    }
+    let panelHorizontalPadding: CGFloat = T.space8
 
     private var changeCancellable: AnyCancellable?
     private var layoutCancellable: AnyCancellable?
@@ -260,17 +66,17 @@ final class StatusItemController: NSObject {
     private var lastDisplayRefreshAt: Date = .distantPast
     private var lastRenderedKey: (display: MenuBarDisplay, scale: CGFloat)?
     private var globalEventMonitor: Any?
-    private var localKeyMonitor: Any?
+    var localKeyMonitor: Any?
     private var screenParametersObserver: Any?
     private var backingPropertiesObserver: Any?
     private var popoverAnchorContext: PanelAnchorContext?
     private var lockedPanelOriginX: CGFloat?
     private var popoverHostingController: NSHostingController<StatusItemPopoverRootView>?
     private var popoverContainerController: NSViewController?
-    private var bannerHostingController: NSHostingController<StatusItemBannerRootView>?
+    var bannerHostingController: NSViewController?
     private var panelStabilizationTask: Task<Void, Never>?
     private var panelPrewarmTask: Task<Void, Never>?
-    private var bannerDismissTask: Task<Void, Never>?
+    var bannerDismissTask: Task<Void, Never>?
 
     private let iconOnlyRefreshInterval: TimeInterval = 0.12
     private let speedDisplayRefreshInterval: TimeInterval = 1.0
@@ -282,12 +88,6 @@ final class StatusItemController: NSObject {
     private static var popoverWindowWidth: CGFloat {
         Self.popoverContentWidth + Self.panelShadowMargin * 2
     }
-    fileprivate static let bannerShadowBleed: CGFloat = 24
-    fileprivate static let bannerContentSize = NSSize(width: 328, height: 68)
-    fileprivate static let bannerPanelSize = NSSize(
-        width: bannerContentSize.width + bannerShadowBleed * 2,
-        height: bannerContentSize.height + bannerShadowBleed * 2)
-    private let bannerDisplayDurationNanoseconds: UInt64 = 2_600_000_000
 
     init(appViewModel: AppViewModel) {
         self.appViewModel = appViewModel
@@ -379,79 +179,6 @@ final class StatusItemController: NSObject {
         self.openPopover(relativeTo: button, clickLocation: clickLocation)
     }
 
-    private static func isStatusItemContextEvent(_ type: NSEvent.EventType, modifiers: NSEvent.ModifierFlags) -> Bool {
-        type == .rightMouseUp
-            || type == .rightMouseDown
-            || ((type == .leftMouseUp || type == .leftMouseDown) && modifiers.contains(.control))
-    }
-
-    private func presentStatusItemQuickMenu(relativeTo button: NSStatusBarButton) {
-        let menu = NSMenu()
-        let target = QuickMenuActionTarget()
-        let vm = self.appViewModel
-
-        menu.addItem(target.makeItem(title: vm.tr("ui.action.open_panel"), symbol: "macwindow") { [weak self] in
-            self?.presentPopover()
-        })
-        menu.addItem(.separator())
-
-        for (mode, key) in [(CoreMode.rule, "ui.mode.rule"), (.global, "ui.mode.global"), (.direct, "ui.mode.direct")] {
-            menu.addItem(target.makeItem(
-                title: vm.tr(key),
-                isOn: vm.currentMode == mode,
-                isEnabled: vm.isModeSwitchEnabled)
-            {
-                Task { await vm.switchMode(to: mode) }
-            })
-        }
-
-        menu.addItem(.separator())
-        menu.addItem(target.makeItem(
-            title: vm.tr("ui.quick.system_proxy"),
-            isOn: vm.isSystemProxyEnabled,
-            isEnabled: !vm.proxyStore.isProxySyncing)
-        {
-            let next = !vm.isSystemProxyEnabled
-            Task { await vm.toggleSystemProxy(next) }
-        })
-        menu.addItem(target.makeItem(
-            title: vm.tr("ui.quick.tun_mode"),
-            isOn: vm.isTunEnabled,
-            isEnabled: vm.isTunToggleEnabled)
-        {
-            let next = !vm.isTunEnabled
-            Task { await vm.toggleTunMode(next) }
-        })
-
-        menu.addItem(.separator())
-        menu.addItem(target.makeItem(
-            title: vm.primaryCoreActionLabel,
-            symbol: vm.primaryCoreActionIconName,
-            isEnabled: !vm.isRemoteTarget && vm.isPrimaryCoreActionEnabled)
-        {
-            Task { await vm.performPrimaryCoreAction() }
-        })
-        if vm.isRuntimeRunning {
-            menu.addItem(target.makeItem(
-                title: vm.tr("ui.action.stop"),
-                symbol: "stop.circle",
-                isEnabled: !vm.isRemoteTarget && !vm.isCoreActionProcessing)
-            {
-                Task { await vm.stopCore() }
-            })
-        }
-
-        menu.addItem(.separator())
-        menu.addItem(target.makeItem(title: vm.tr("ui.action.quit"), symbol: "power") {
-            Task { await vm.quitApp() }
-        })
-
-        withExtendedLifetime(target) {
-            let location = NSPoint(x: 0, y: button.bounds.height + 4)
-            menu.popUp(positioning: nil, at: location, in: button)
-        }
-    }
-
     private func openPopover(relativeTo button: NSStatusBarButton, clickLocation: CGPoint? = nil) {
         self.panelPrewarmTask?.cancel()
         self.panelPrewarmTask = nil
@@ -494,7 +221,7 @@ final class StatusItemController: NSObject {
     }
 
     @objc
-    private func closePopover(_ sender: Any?) {
+    func closePopover(_ sender: Any?) {
         SideAttachedPopoverRegistry.closeActiveIfNeeded()
         self.panel.orderOut(sender)
         self.popoverAnchorContext = nil
@@ -768,89 +495,6 @@ final class StatusItemController: NSObject {
         self.globalEventMonitor = nil
     }
 
-    private static func resolveShortcutAction(
-        keyCode: UInt16,
-        characters: String?,
-        modifiers: NSEvent.ModifierFlags,
-        isPinned: Bool,
-        hasAttachedSheet: Bool,
-        hasSidePopover: Bool,
-        isEditingText: Bool,
-        currentTab: RootTab) -> PanelShortcutAction?
-    {
-        guard !hasAttachedSheet else { return nil }
-        let relevant = modifiers.intersection([.command, .option, .control, .shift])
-        let lower = characters?.lowercased()
-
-        if relevant == .command {
-            switch lower {
-            case "1": return .selectTab(.proxy)
-            case "2": return .selectTab(.rules)
-            case "3": return .selectTab(.connections)
-            case "4": return .selectTab(.logs)
-            case "5": return .selectTab(.system)
-            case "f":
-                switch currentTab {
-                case .rules, .connections, .logs:
-                    return .focusSearch
-                case .proxy, .system:
-                    return nil
-                }
-            default:
-                return nil
-            }
-        }
-
-        if keyCode == 53, relevant.isEmpty {
-            if hasSidePopover {
-                return .closeSidePopover
-            }
-            if !isEditingText, !isPinned {
-                return .closePanel
-            }
-        }
-
-        return nil
-    }
-
-    private func startLocalKeyMonitor() {
-        self.stopLocalKeyMonitor()
-        self.localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
-            guard let self, self.panel.isVisible else { return event }
-            let isEditingText = NSApp.keyWindow?.firstResponder is NSTextView
-            guard let action = Self.resolveShortcutAction(
-                keyCode: event.keyCode,
-                characters: event.charactersIgnoringModifiers,
-                modifiers: event.modifierFlags,
-                isPinned: self.appViewModel.isPinned,
-                hasAttachedSheet: self.panel.attachedSheet != nil,
-                hasSidePopover: SideAttachedPopoverRegistry.hasActivePopover,
-                isEditingText: isEditingText,
-                currentTab: self.appViewModel.activeMenuTab)
-            else {
-                return event
-            }
-
-            switch action {
-            case .closeSidePopover:
-                SideAttachedPopoverRegistry.closeActiveIfNeeded()
-            case .closePanel:
-                self.closePopover(nil)
-            case let .selectTab(tab):
-                self.appViewModel.setActiveMenuTab(tab)
-            case .focusSearch:
-                self.appViewModel.requestSearchFocus()
-            }
-            return nil
-        }
-    }
-
-    private func stopLocalKeyMonitor() {
-        guard let localKeyMonitor else { return }
-        NSEvent.removeMonitor(localKeyMonitor)
-        self.localKeyMonitor = nil
-    }
-
     private func observeScreenParameterChanges() {
         let center = NotificationCenter.default
         self.screenParametersObserver = center.addObserver(
@@ -1006,100 +650,7 @@ final class StatusItemController: NSObject {
             y: placement.frame.origin.y - margin)
     }
 
-    private func resolvedStatusItemAnchorContext(for button: NSStatusBarButton?) -> PanelAnchorContext? {
+    func resolvedStatusItemAnchorContext(for button: NSStatusBarButton?) -> PanelAnchorContext? {
         self.popoverAnchorContext ?? PanelAnchorContext.resolve(for: button)
-    }
-
-    private func presentBanner(_ banner: StatusItemBanner) {
-        self.ensureBannerContent(banner)
-        self.placeBannerRelativeToStatusButton(self.statusItem.button)
-
-        let shouldAnimate = !self.bannerPanel.isVisible
-        if shouldAnimate {
-            self.bannerPanel.alphaValue = 0
-            self.bannerPanel.orderFrontRegardless()
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.18
-                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                self.bannerPanel.animator().alphaValue = 1
-            }
-        } else {
-            self.bannerPanel.alphaValue = 1
-            self.bannerPanel.orderFrontRegardless()
-        }
-
-        self.bannerDismissTask?.cancel()
-        let bannerID = banner.id
-        self.bannerDismissTask = Task { @MainActor [weak self] in
-            do {
-                try await Task.sleep(nanoseconds: self?.bannerDisplayDurationNanoseconds ?? 2_600_000_000)
-            } catch {
-                return
-            }
-
-            guard let self, self.appViewModel.statusItemBanner?.id == bannerID else { return }
-            self.appViewModel.statusItemBanner = nil
-        }
-    }
-
-    private func dismissBanner(animated: Bool) {
-        self.bannerDismissTask?.cancel()
-        self.bannerDismissTask = nil
-
-        guard self.bannerPanel.isVisible || self.bannerHostingController != nil else { return }
-        let hideBannerIfStillInactive = { [weak self] in
-            guard let self, self.appViewModel.statusItemBanner == nil else { return }
-            self.hideBanner()
-        }
-
-        guard animated, self.bannerPanel.isVisible else {
-            hideBannerIfStillInactive()
-            return
-        }
-
-        let animationDuration = 0.16
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = animationDuration
-            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
-            self.bannerPanel.animator().alphaValue = 0
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + animationDuration) {
-            hideBannerIfStillInactive()
-        }
-    }
-
-    private func hideBanner() {
-        self.bannerPanel.orderOut(nil)
-        self.bannerPanel.alphaValue = 0
-        self.bannerPanel.contentViewController = nil
-        self.bannerHostingController = nil
-    }
-
-    private func ensureBannerContent(_ banner: StatusItemBanner) {
-        if self.bannerHostingController == nil {
-            self.bannerHostingController = NSHostingController(rootView: StatusItemBannerRootView(banner: banner))
-        } else {
-            self.bannerHostingController?.rootView = StatusItemBannerRootView(banner: banner)
-        }
-        self.bannerPanel.contentViewController = self.bannerHostingController
-        self.bannerPanel.setContentSize(Self.bannerPanelSize)
-    }
-
-    private func placeBannerRelativeToStatusButton(_ button: NSStatusBarButton?) {
-        guard
-            let anchorContext = self.resolvedStatusItemAnchorContext(for: button)
-        else {
-            return
-        }
-
-        let placement = anchorContext.menuBarDropdownPlacement(
-            panelSize: Self.bannerPanelSize,
-            options: MenuBarDropdownPlacementOptions(
-                horizontalPadding: self.panelHorizontalPadding,
-                verticalSpacing: self.bannerTopSpacing,
-                screenPadding: self.popoverScreenPadding,
-                lockedOriginX: nil,
-                preserveHorizontalPosition: false))
-        self.bannerPanel.setFrame(placement.frame, display: true, animate: false)
     }
 }

@@ -77,8 +77,11 @@ enum Endpoint {
     case closeConnection(id: String)
     case flushFakeIPCache
     case flushDNSCache
-    case upgradeCore
+    case triggerGC
+    case restartCore
+    case upgradeCore(channel: String? = nil, force: Bool = false)
     case upgradeGeo
+    case upgradeUI
 
     var method: HTTPMethod {
         switch self {
@@ -86,13 +89,13 @@ enum Endpoint {
              .proxyProvider, .proxyProviderHealthcheck, .proxyProviderProxyHealthcheck, .rules,
              .ruleProviders, .connections:
             .get
-        case .putConfigs, .switchProxy, .updateProxyProvider, .updateRuleProvider:
+        case .putConfigs, .switchProxy, .updateProxyProvider, .updateRuleProvider, .triggerGC:
             .put
         case .patchConfigs:
             .patch
         case .closeAllConnections, .closeConnection:
             .delete
-        case .flushFakeIPCache, .flushDNSCache, .upgradeCore, .upgradeGeo:
+        case .flushFakeIPCache, .flushDNSCache, .restartCore, .upgradeCore, .upgradeGeo, .upgradeUI:
             .post
         }
     }
@@ -125,8 +128,11 @@ enum Endpoint {
         case let .closeConnection(id): "/connections/\(id.urlPathSegmentEscaped)"
         case .flushFakeIPCache: "/cache/fakeip/flush"
         case .flushDNSCache: "/cache/dns/flush"
+        case .triggerGC: "/gc"
+        case .restartCore: "/restart"
         case .upgradeCore: "/upgrade"
         case .upgradeGeo: "/upgrade/geo"
+        case .upgradeUI: "/upgrade/ui"
         }
     }
 
@@ -142,6 +148,8 @@ enum Endpoint {
             self.healthcheckQueryItems(url: url, timeout: timeout)
         case let .connections(interval):
             self.optionalQueryItem(name: "interval", value: interval.map(String.init))
+        case let .upgradeCore(channel, force):
+            self.coreUpgradeQueryItems(channel: channel, force: force)
         default:
             []
         }
@@ -159,7 +167,7 @@ enum Endpoint {
             }
         case let .switchProxy(_, target):
             try? JSONSerialization.data(withJSONObject: ["name": target])
-        case .upgradeCore, .upgradeGeo:
+        case .restartCore, .upgradeCore, .upgradeGeo, .upgradeUI:
             try? JSONSerialization.data(withJSONObject: Self.coreUpgradeRequestBody)
         default:
             nil
@@ -174,11 +182,13 @@ enum Endpoint {
              let .proxyDelay(_, _, timeout),
              let .proxyProviderProxyHealthcheck(_, _, _, timeout):
             max(5, TimeInterval(timeout) / 1000.0 + 2)
-        case .upgradeCore, .upgradeGeo:
+        case .upgradeCore, .upgradeGeo, .upgradeUI:
             60
         case .putConfigs, .updateProxyProvider, .updateRuleProvider:
             30
-        case .proxies, .proxyProviders, .proxyProvider, .ruleProviders, .rules, .getConfigs, .patchConfigs:
+        case .restartCore:
+            10
+        case .proxies, .proxyProviders, .proxyProvider, .ruleProviders, .rules, .getConfigs, .patchConfigs, .triggerGC:
             5
         default:
             2
@@ -195,7 +205,8 @@ enum Endpoint {
              .updateProxyProvider,
              .updateRuleProvider,
              .upgradeCore,
-             .upgradeGeo:
+             .upgradeGeo,
+             .upgradeUI:
             true
         default:
             false
@@ -216,6 +227,14 @@ enum Endpoint {
     private func optionalQueryItem(name: String, value: String?) -> [URLQueryItem] {
         guard let value, !value.isEmpty else { return [] }
         return [URLQueryItem(name: name, value: value)]
+    }
+
+    private func coreUpgradeQueryItems(channel: String?, force: Bool) -> [URLQueryItem] {
+        var items = self.optionalQueryItem(name: "channel", value: channel)
+        if force {
+            items.append(URLQueryItem(name: "force", value: "true"))
+        }
+        return items
     }
 }
 
@@ -407,7 +426,7 @@ final class MihomoAPIService: MihomoAPITransporting, @unchecked Sendable {
         else {
             throw APIError.invalidURL
         }
-        components.path = endpoint.path
+        components.percentEncodedPath = endpoint.path
         if !endpoint.queryItems.isEmpty {
             components.queryItems = endpoint.queryItems
         }

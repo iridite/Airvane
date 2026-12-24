@@ -14,6 +14,7 @@ extension AppViewModel {
         self.resetTrafficPresentation()
         self.clearAllLogs()
         self.clearProxyPresentation()
+        self.exitRegionReport = nil
         self.ruleItems = []
         self.connectionsStore.connections = []
         self.connectionsStore.connectionsCount = 0
