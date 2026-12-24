@@ -1,3 +1,32 @@
+## v0.4.0
+
+![macOS](https://img.shields.io/badge/macOS-Supported-000000?style=flat-square&logo=apple) ![Version](https://img.shields.io/badge/Release-v0.4.0-10B981?style=flat-square) ![Core](https://img.shields.io/badge/Core-Mihomo_Alpha-6366f1?style=flat-square)
+
+> **MihomoBar 首个独立发行版**（基于 `Sitoi/ClashBar v0.3.6` 深度性能优化与 Mihomo Alpha 原生增强），保留底层配置目录与 Helper 标识，老用户覆盖升级可 100% 无缝继承订阅、规则与系统授权。
+
+### 📝 更新日志 (Changelog)
+
+**✨ 新增功能 (New Features)**
+
+- ![Feature](https://img.shields.io/badge/Feature-10B981?style=flat-square) **品牌升级为 MihomoBar**：更名应用显示名称与安装包产物（`MihomoBar.app` / `MihomoBar-0.4.0-*.dmg`），保持 `com.clashbar` Bundle ID 与 `~/Library/Application Support/clashbar` 数据目录不变，平滑承接既有配置。
+- ![Feature](https://img.shields.io/badge/Feature-10B981?style=flat-square) **macOS 26 原生 Liquid Glass 面板**：通过 `NSGlassEffectView` 容器实现原生液态玻璃质感与柔和阴影外延，兼容 macOS 13–15 自动回退标准毛玻璃。
+- ![Feature](https://img.shields.io/badge/Feature-10B981?style=flat-square) **Mihomo Release / Alpha 通道与运维接口**：支持在系统设置选择 `Release` / `Alpha` 内核更新通道、升级或重载配置后自动恢复完整运行时覆盖设置、识别 `alpha-*` 版本的 `mips` TUN 协议栈，并集成 `POST /restart`（支持远程内核重启）、`POST /upgrade/ui` 与 `PUT /debug/gc`。
+- ![Feature](https://img.shields.io/badge/Feature-10B981?style=flat-square) **智能断连与出口/AI 地区检测**：切换节点、模式或 `fallback`/`url-test`/`smart`/`load-balance` 故障切换时自动清理残留旧连接（不误伤 `DIRECT`/`REJECT` 及健康延迟波动）；内置本机代理出口 IP 与 Gemini / ChatGPT 地区可用性一键检测。
+- ![Feature](https://img.shields.io/badge/Feature-10B981?style=flat-square) **内存守护、崩溃自愈与端口冲突诊断**：两阶段内核内存守护（`debug` 模式下优先触发 `PUT /debug/gc`，超限自动阶梯重启并带 600s 冷却与熔断）；内核异常退出退避自启（2s/6s/15s）与 `lsof` 端口占用诊断。
+- ![Feature](https://img.shields.io/badge/Feature-10B981?style=flat-square) **右键快捷菜单、全局面板快捷键与暂停刷新**：状态栏右键快速切换模式/系统代理/TUN/启停内核；面板内支持 `Esc`、`⌘1~⌘5`、`⌘F`；连接与日志页支持暂停实时刷新与全历史日志检索。
+
+**🚀 优化改进 (Improvements)**
+
+- ![Optimize](https://img.shields.io/badge/Optimize-3B82F6?style=flat-square) **UI 渲染与内存占用深度优化**：静默离屏面板预热消除冷启动卡顿；按 Store 拆分状态监听与 O(1) 版本号观察；`Canvas` 重写流量曲线、移除节点行 `GeometryReader`、固定 `LazyVStack` 弹窗宽度与合并批量测速刷新。空载 CPU 降至约 `0.2%`，常驻物理内存稳定在 `~45 MB`。
+- ![Optimize](https://img.shields.io/badge/Optimize-3B82F6?style=flat-square) **非阻塞告警面板与模块重构**：以异步 `AlertPanel` 替代阻塞主线程的 `NSAlert.runModal()`；将千行 `StatusItemController` 拆分为 4 个独立模块。
+
+**🐞 修复问题 (Bug Fixes)**
+
+- ![Fix](https://img.shields.io/badge/Fix-EF4444?style=flat-square) **修复中文/Emoji 代理组路径双重百分号编码**：`MihomoAPIService` 与自定义 WebUI URL 改用 `percentEncodedPath`，彻底解决含空格、Emoji、中文或 `/` 的节点/分组 API 异常。
+- ![Fix](https://img.shields.io/badge/Fix-EF4444?style=flat-square) **修复 8 项全项目审计稳定性缺陷**：修复远程机 `/version` JSON 解码失败、删除当前远程机未切回本地、配置校验弹窗按 Esc 误覆盖剪贴板、`startPeriodicTask` 循环引用、`MihomoProcessManager`/`SSIDMonitorService` 并发与管道泄漏、以及 GitHub Release 检测 `URLSession` 泄漏与高频限流问题。
+
+---
+
 ## v0.3.6
 
 ![macOS](https://img.shields.io/badge/macOS-Supported-000000?style=flat-square&logo=apple) ![Version](https://img.shields.io/badge/Release-v0.3.6-10B981?style=flat-square) ![Core](https://img.shields.io/badge/Core-Mihomo-6366f1?style=flat-square)

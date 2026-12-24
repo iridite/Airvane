@@ -440,7 +440,7 @@ extension AppViewModel {
     }
 
     var appReleaseIndexURL: URL? {
-        URL(string: "https://github.com/Sitoi/ClashBar/releases")
+        URL(string: "https://github.com/iridite/MihomoBar/releases")
     }
 
     func refreshLatestAppRelease() async {

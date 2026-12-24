@@ -129,7 +129,7 @@ final class StatusItemContentView {
             return brandIcon
         }
         guard let symbolName = display.symbolName else { return nil }
-        let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "ClashBar")
+        let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "MihomoBar")
         let config = NSImage.SymbolConfiguration(pointSize: self.symbolPointSize, weight: .semibold)
         return image?.withSymbolConfiguration(config)
     }
