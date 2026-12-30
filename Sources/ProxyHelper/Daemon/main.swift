@@ -515,7 +515,7 @@ private final class ProxyHelperListenerDelegate: NSObject, NSXPCListenerDelegate
 }
 
 @main
-private struct ClashBarProxyHelperMain {
+private struct AirvaneProxyHelperMain {
     static func main() {
         let delegate = ProxyHelperListenerDelegate()
         let listener = NSXPCListener(machServiceName: ProxyHelperConstants.machServiceName)

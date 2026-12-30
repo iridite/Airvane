@@ -1,7 +1,7 @@
 import Foundation
 
 enum AppResourceBundleLocator {
-    private static let moduleBundleName = "ClashBar_ClashBar.bundle"
+    private static let moduleBundleName = "Airvane_Airvane.bundle"
 
     static func moduleBundle() -> Bundle? {
         for url in self.candidateModuleBundleURLs() {
@@ -33,9 +33,9 @@ enum AppResourceBundleLocator {
     }
 
     private static let candidateConfigTemplateRelativePaths = [
-        "ConfigTemplates/ClashBar.yaml",
-        "Resources/ConfigTemplates/ClashBar.yaml",
-        "ClashBar.yaml",
+        "ConfigTemplates/Airvane.yaml",
+        "Resources/ConfigTemplates/Airvane.yaml",
+        "Airvane.yaml",
     ]
 
     static func bundledConfigTemplateURL(fileManager: FileManager = .default) -> URL? {

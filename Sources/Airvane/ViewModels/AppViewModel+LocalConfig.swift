@@ -7,7 +7,7 @@ extension AppViewModel {
     func seedBundledConfigIfNeeded() {
         let fileManager = FileManager.default
         let targetURL = workingDirectoryManager.configDirectoryURL
-            .appendingPathComponent("ClashBar.yaml", isDirectory: false)
+            .appendingPathComponent("Airvane.yaml", isDirectory: false)
 
         if fileManager.fileExists(atPath: targetURL.path) {
             return
@@ -23,7 +23,7 @@ extension AppViewModel {
         } catch {
             appendLog(
                 level: "error",
-                message: tr("log.config.import_local.failed", "ClashBar.yaml", error.localizedDescription))
+                message: tr("log.config.import_local.failed", "Airvane.yaml", error.localizedDescription))
         }
     }
 

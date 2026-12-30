@@ -37,9 +37,9 @@ final class SSIDMonitorService: NSObject {
 
     private static let monitoredEventTypes: [CWEventType] = [.ssidDidChange, .linkDidChange]
     private static let locationUsageDescriptionKey = "NSLocationWhenInUseUsageDescription"
-    private static let developmentBundleName = "ClashBar Dev.app"
+    private static let developmentBundleName = "Airvane Dev.app"
     private static let developmentLocationUsageDescription =
-        "ClashBar uses your current Wi-Fi name to switch proxy config profiles automatically."
+        "Airvane uses your current Wi-Fi name to switch proxy config profiles automatically."
 
     private var wifiClient: CWWiFiClient
     private let locationManager: CLLocationManager
@@ -240,9 +240,9 @@ final class SSIDMonitorService: NSObject {
         <plist version="1.0"><dict>
         <key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
         <key>CFBundleExecutable</key><string>\(executableURL.lastPathComponent)</string>
-        <key>CFBundleIdentifier</key><string>com.clashbar.dev</string>
+        <key>CFBundleIdentifier</key><string>com.airvane.dev</string>
         <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-        <key>CFBundleName</key><string>ClashBar</string>
+        <key>CFBundleName</key><string>Airvane</string>
         <key>CFBundlePackageType</key><string>APPL</string>
         <key>CFBundleShortVersionString</key><string>1.0</string>
         <key>CFBundleVersion</key><string>1</string>

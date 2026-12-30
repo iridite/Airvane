@@ -598,7 +598,7 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
             return managedPath
         } catch {
             throw NSError(
-                domain: "ClashBar.Core",
+                domain: "Airvane.Core",
                 code: 500,
                 userInfo: [
                     NSLocalizedDescriptionKey:
@@ -637,7 +637,7 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
                     .trimmingCharacters(in: .whitespacesAndNewlines) ?? "unknown error"
                 try? self.fileManager.removeItem(atPath: temporaryPath)
                 throw NSError(
-                    domain: "ClashBar.Core",
+                    domain: "Airvane.Core",
                     code: 500,
                     userInfo: [
                         NSLocalizedDescriptionKey:
@@ -652,11 +652,11 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
         } catch {
             try? outputHandle.close()
             try? self.fileManager.removeItem(atPath: temporaryPath)
-            if let error = error as NSError?, error.domain == "ClashBar.Core" {
+            if let error = error as NSError?, error.domain == "Airvane.Core" {
                 throw error
             }
             throw NSError(
-                domain: "ClashBar.Core",
+                domain: "Airvane.Core",
                 code: 500,
                 userInfo: [
                     NSLocalizedDescriptionKey:
@@ -668,7 +668,7 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
     private func ensureExecutableIfNeeded(at path: String) throws {
         guard self.fileManager.fileExists(atPath: path) else {
             throw NSError(
-                domain: "ClashBar.Core",
+                domain: "Airvane.Core",
                 code: 404,
                 userInfo: [NSLocalizedDescriptionKey: "mihomo binary not found at \(path)"])
         }
@@ -683,13 +683,13 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
 
         if values.isSymbolicLink == true {
             throw NSError(
-                domain: "ClashBar.Core",
+                domain: "Airvane.Core",
                 code: 403,
                 userInfo: [NSLocalizedDescriptionKey: "mihomo binary path must not be a symbolic link: \(path)"])
         }
         if values.isRegularFile != true {
             throw NSError(
-                domain: "ClashBar.Core",
+                domain: "Airvane.Core",
                 code: 403,
                 userInfo: [NSLocalizedDescriptionKey: "mihomo binary must be a regular file: \(path)"])
         }
@@ -700,7 +700,7 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
             let ownerID = owner.intValue
             if ownerID != 0, ownerID != uid {
                 throw NSError(
-                    domain: "ClashBar.Core",
+                    domain: "Airvane.Core",
                     code: 403,
                     userInfo: [NSLocalizedDescriptionKey: "mihomo binary owner must be current user or root: \(path)"])
             }
@@ -710,7 +710,7 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
             let mode = perm.intValue
             if (mode & 0o022) != 0 {
                 throw NSError(
-                    domain: "ClashBar.Core",
+                    domain: "Airvane.Core",
                     code: 403,
                     userInfo: [
                         NSLocalizedDescriptionKey:

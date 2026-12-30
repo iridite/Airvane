@@ -3,8 +3,8 @@ import Combine
 import SwiftUI
 
 @main
-struct ClashBarApp: App {
-    @NSApplicationDelegateAdaptor(ClashBarAppDelegate.self) private var appDelegate
+struct AirvaneApp: App {
+    @NSApplicationDelegateAdaptor(AirvaneAppDelegate.self) private var appDelegate
 
     var body: some Scene {
         Settings {
@@ -88,7 +88,7 @@ final class AppCommandsState: ObservableObject {
 
 private struct AppCommands: Commands {
     @ObservedObject var state: AppCommandsState
-    let appDelegate: ClashBarAppDelegate
+    let appDelegate: AirvaneAppDelegate
 
     private var session: AppViewModel {
         self.appDelegate.appViewModel

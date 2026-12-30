@@ -1,4 +1,4 @@
-# SwiftLint configuration for ClashBar - Swift 6 compatible
+# SwiftLint configuration for Airvane - Swift 6 compatible
 
 # Paths to include
 included:
@@ -9,7 +9,7 @@ excluded:
   - .build
   - .swiftpm
   - dist
-  - Sources/ClashBar/Resources
+  - Sources/Airvane/Resources
 
 # Analyzer rules (require compilation)
 analyzer_rules:

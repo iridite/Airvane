@@ -3,28 +3,28 @@
 import PackageDescription
 
 let package = Package(
-    name: "ClashBar",
+    name: "Airvane",
     defaultLocalization: "zh-Hans",
     platforms: [
         .macOS(.v13),
     ],
     products: [
-        .executable(name: "ClashBar", targets: ["ClashBar"]),
-        .executable(name: "ClashBarProxyHelper", targets: ["ClashBarProxyHelper"]),
+        .executable(name: "Airvane", targets: ["Airvane"]),
+        .executable(name: "AirvaneProxyHelper", targets: ["AirvaneProxyHelper"]),
     ],
     targets: [
         .target(
             name: "ProxyHelperShared",
             path: "Sources/ProxyHelperShared"),
         .executableTarget(
-            name: "ClashBar",
+            name: "Airvane",
             dependencies: ["ProxyHelperShared"],
-            path: "Sources/ClashBar",
+            path: "Sources/Airvane",
             resources: [
                 .process("Resources"),
             ]),
         .executableTarget(
-            name: "ClashBarProxyHelper",
+            name: "AirvaneProxyHelper",
             dependencies: ["ProxyHelperShared"],
             path: "Sources/ProxyHelper/Daemon"),
     ])

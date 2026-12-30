@@ -100,7 +100,7 @@ struct WorkingDirectoryManager {
             let values = try resolved.resourceValues(forKeys: [.isDirectoryKey])
             if values.isDirectory != mustBeDirectory {
                 throw NSError(
-                    domain: "ClashBar.PathSecurity",
+                    domain: "Airvane.PathSecurity",
                     code: 400,
                     userInfo: [NSLocalizedDescriptionKey: mustBeDirectory
                         ? "Expected directory path: \(standardized.path)"
@@ -116,7 +116,7 @@ struct WorkingDirectoryManager {
         if fileManager.fileExists(atPath: url.path, isDirectory: &isDir) {
             if !isDir.boolValue {
                 throw NSError(
-                    domain: "ClashBar.PathSecurity",
+                    domain: "Airvane.PathSecurity",
                     code: 409,
                     userInfo: [NSLocalizedDescriptionKey: "Expected directory but found file: \(url.path)"])
             }
@@ -228,7 +228,7 @@ struct ConfigImportService {
     func writeConfigData(_ data: Data, to targetURL: URL) throws -> Bool {
         guard !data.isEmpty else {
             throw NSError(
-                domain: "ClashBar.ConfigImport",
+                domain: "Airvane.ConfigImport",
                 code: 422,
                 userInfo: [NSLocalizedDescriptionKey: "Remote config response is empty"])
         }
@@ -240,7 +240,7 @@ struct ConfigImportService {
             Content preview: \(preview)
             """
             throw NSError(
-                domain: "ClashBar.ConfigImport",
+                domain: "Airvane.ConfigImport",
                 code: 422,
                 userInfo: [NSLocalizedDescriptionKey: message])
         }
@@ -341,7 +341,7 @@ struct ConfigImportService {
 
     private func remoteConfigTooLargeError(limit: Int) -> NSError {
         NSError(
-            domain: "ClashBar.ConfigImport",
+            domain: "Airvane.ConfigImport",
             code: 413,
             userInfo: [NSLocalizedDescriptionKey: "Remote config exceeds size limit (\(limit) bytes)"])
     }

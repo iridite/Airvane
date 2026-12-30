@@ -1,7 +1,7 @@
 import AppKit
 
 @MainActor
-final class ClashBarAppDelegate: NSObject, NSApplicationDelegate {
+final class AirvaneAppDelegate: NSObject, NSApplicationDelegate {
     let appViewModel = AppViewModel(dependencies: .live)
     lazy var commandsState = AppCommandsState(session: self.appViewModel)
     private var statusItemController: StatusItemController?

@@ -14,7 +14,7 @@ skills-lock.json
 .swiftpm/
 .home/
 CLAUDE.md
-Sources/ClashBar/Resources/bin/mihomo
+Sources/Airvane/Resources/bin/mihomo
 Fix*.md
 .mcp.json
 .codegraph

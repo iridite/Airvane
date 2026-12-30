@@ -34,19 +34,19 @@ fi
 swift build "${BUILD_ARGS[@]}"
 
 if [ -n "$TARGET_ARCH" ]; then
-  BIN_CANDIDATE="$ROOT/.build/${TARGET_ARCH}-apple-macosx/release/ClashBar"
-  RESOURCE_BUNDLE_CANDIDATE="$ROOT/.build/${TARGET_ARCH}-apple-macosx/release/ClashBar_ClashBar.bundle"
-  HELPER_BIN_CANDIDATE="$ROOT/.build/${TARGET_ARCH}-apple-macosx/release/ClashBarProxyHelper"
-  BIN_PATTERN="*/${TARGET_ARCH}-apple-macosx/release/ClashBar"
-  RESOURCE_BUNDLE_PATTERN="*/${TARGET_ARCH}-apple-macosx/release/ClashBar_ClashBar.bundle"
-  HELPER_PATTERN="*/${TARGET_ARCH}-apple-macosx/release/ClashBarProxyHelper"
+  BIN_CANDIDATE="$ROOT/.build/${TARGET_ARCH}-apple-macosx/release/Airvane"
+  RESOURCE_BUNDLE_CANDIDATE="$ROOT/.build/${TARGET_ARCH}-apple-macosx/release/Airvane_Airvane.bundle"
+  HELPER_BIN_CANDIDATE="$ROOT/.build/${TARGET_ARCH}-apple-macosx/release/AirvaneProxyHelper"
+  BIN_PATTERN="*/${TARGET_ARCH}-apple-macosx/release/Airvane"
+  RESOURCE_BUNDLE_PATTERN="*/${TARGET_ARCH}-apple-macosx/release/Airvane_Airvane.bundle"
+  HELPER_PATTERN="*/${TARGET_ARCH}-apple-macosx/release/AirvaneProxyHelper"
 else
-  BIN_CANDIDATE="$ROOT/.build/release/ClashBar"
-  RESOURCE_BUNDLE_CANDIDATE="$ROOT/.build/release/ClashBar_ClashBar.bundle"
-  HELPER_BIN_CANDIDATE="$ROOT/.build/release/ClashBarProxyHelper"
-  BIN_PATTERN="*/release/ClashBar"
-  RESOURCE_BUNDLE_PATTERN="*/release/ClashBar_ClashBar.bundle"
-  HELPER_PATTERN="*/release/ClashBarProxyHelper"
+  BIN_CANDIDATE="$ROOT/.build/release/Airvane"
+  RESOURCE_BUNDLE_CANDIDATE="$ROOT/.build/release/Airvane_Airvane.bundle"
+  HELPER_BIN_CANDIDATE="$ROOT/.build/release/AirvaneProxyHelper"
+  BIN_PATTERN="*/release/Airvane"
+  RESOURCE_BUNDLE_PATTERN="*/release/Airvane_Airvane.bundle"
+  HELPER_PATTERN="*/release/AirvaneProxyHelper"
 fi
 
 resolve_build_artifact() {
@@ -126,7 +126,7 @@ strip_binary_if_enabled() {
 
 resolve_mihomo_install_path() {
   local filename="${1:-mihomo}"
-  local bundle_dir="$APP/Contents/Resources/ClashBar_ClashBar.bundle"
+  local bundle_dir="$APP/Contents/Resources/Airvane_Airvane.bundle"
   local resources_dir="$APP/Contents/Resources"
   local candidates=(
     "$bundle_dir/$filename"
@@ -166,8 +166,8 @@ remove_bundled_mihomo_candidates() {
     fi
   done < <(printf '%s\n' \
     "$(resolve_mihomo_install_path "$filename")" \
-    "$APP/Contents/Resources/ClashBar_ClashBar.bundle/bin/$filename" \
-    "$APP/Contents/Resources/ClashBar_ClashBar.bundle/Resources/bin/$filename" \
+    "$APP/Contents/Resources/Airvane_Airvane.bundle/bin/$filename" \
+    "$APP/Contents/Resources/Airvane_Airvane.bundle/Resources/bin/$filename" \
     "$APP/Contents/Resources/bin/$filename" \
     "$APP/Contents/Resources/Resources/bin/$filename" \
     "$APP/Contents/Resources/$filename" | awk '!seen[$0]++')
@@ -204,8 +204,8 @@ mkdir -p \
 cp "$BIN" "$APP/Contents/MacOS/${APP_NAME}"
 chmod +x "$APP/Contents/MacOS/${APP_NAME}"
 
-rm -rf "$APP/Contents/Resources/ClashBar_ClashBar.bundle"
-cp -R "$RESOURCE_BUNDLE" "$APP/Contents/Resources/ClashBar_ClashBar.bundle"
+rm -rf "$APP/Contents/Resources/Airvane_Airvane.bundle"
+cp -R "$RESOURCE_BUNDLE" "$APP/Contents/Resources/Airvane_Airvane.bundle"
 
 if [ "$BUNDLE_MIHOMO_BINARY" = "1" ]; then
   if [ -f "$PREPROCESSED_MIHOMO_PATH" ]; then
