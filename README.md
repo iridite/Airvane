@@ -31,6 +31,10 @@
 </p>
 
 <p>
+  <img src="./docs/public/not-backed-by-y.png" alt="Not Backed by Y" height="30" />
+</p>
+
+<p>
   📦 <a href="https://github.com/iridite/Airvane/releases"><strong>Releases</strong></a>
   ·
   📝 <a href="./CHANGELOG.md"><strong>更新日志</strong></a>
