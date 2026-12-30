@@ -31,7 +31,8 @@
 </p>
 
 <p>
-  <img src="./docs/public/not-backed-by-y.png" alt="Not Backed by Y" height="30" />
+  <img src="./docs/public/not-backed-by-y.png" alt="Not Backed by Y" height="30" />&nbsp;&nbsp;
+  <img src="./docs/public/human-coded-tab.png" alt="Tab Human Coded" height="38" />
 </p>
 
 <p>
