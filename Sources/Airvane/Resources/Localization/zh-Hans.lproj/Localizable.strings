@@ -447,6 +447,7 @@
 "app.memoryguard.tripped" = "内核内存持续超过 %d MB（已自动重启 %d 轮仍未回落），内存守护已停用，请手动检查内核。";
 "ui.banner.memory_guard.restarted" = "内存守护已重启内核";
 "ui.banner.memory_guard.tripped" = "内存守护已停用";
+"ui.settings.core_engine" = "核心引擎";
 "ui.settings.core_channel" = "内核更新通道";
 "ui.settings.core_channel.release" = "稳定版 (Release)";
 "ui.settings.core_channel.alpha" = "测试版 (Alpha)";

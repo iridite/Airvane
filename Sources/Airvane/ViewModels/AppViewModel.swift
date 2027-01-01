@@ -274,6 +274,21 @@ final class AppViewModel: ObservableObject {
         }
     }
 
+    var coreEngine: CoreEngineKind {
+        get { CoreEngineKind(rawValue: self.coreEngineRaw) ?? .mihomo }
+        set {
+            guard self.coreEngineRaw != newValue.rawValue else { return }
+            self.objectWillChange.send()
+            self.coreEngineRaw = newValue.rawValue
+            self.processManager.engineKind = newValue
+        }
+    }
+
+    var coreCapabilities: CoreCapabilities {
+        // Remote hosts always speak standard mihomo API unless/until remote engine discovery is added.
+        (self.isRemoteTarget ? CoreEngineKind.mihomo : self.coreEngine).capabilities
+    }
+
     var coreUpgradeChannel: CoreUpgradeChannel {
         get { CoreUpgradeChannel(rawValue: self.coreUpgradeChannelRaw) ?? .release }
         set {
@@ -434,6 +449,7 @@ final class AppViewModel: ObservableObject {
         .iconOnly.rawValue
     @AppStorage("clashbar.proxy.node.hide_unavailable") var hideUnavailableProxyNodes: Bool = false
     @AppStorage("clashbar.proxy.auto_close_connections") var autoCloseConnectionsOnSwitch: Bool = true
+    @AppStorage("clashbar.core.engine") private var coreEngineRaw: String = CoreEngineKind.mihomo.rawValue
     @AppStorage("clashbar.core.upgrade_channel") private var coreUpgradeChannelRaw: String = CoreUpgradeChannel
         .release.rawValue
     @AppStorage("clashbar.memoryguard.thresholdmb") var memoryGuardThresholdMB: Int = 0
@@ -530,6 +546,7 @@ final class AppViewModel: ObservableObject {
         applyAppAppearance()
         configureStreamCoordinator()
         refreshLaunchAtLoginStatus()
+        self.processManager.engineKind = self.coreEngine
         self.configureManagedProcessCallbacks()
     }
 

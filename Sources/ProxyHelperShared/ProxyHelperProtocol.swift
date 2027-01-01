@@ -8,7 +8,8 @@ public enum ProxyHelperConstants {
     public static let installedHelperPath = "/Library/PrivilegedHelperTools/com.airvane.helper"
     public static let installedPlistPath = "/Library/LaunchDaemons/com.airvane.helper.plist"
     public static let installedVersionPath = "/Library/PrivilegedHelperTools/com.airvane.helper.version"
-    public static let helperVersion = 2
+    public static let privilegedCoreRootDirectory = "/Library/Application Support/Airvane/core"
+    public static let helperVersion = 3
     public static let allowedClientBundleIdentifier = "com.airvane"
     public static let allowedClientRequirement = "identifier \"\(allowedClientBundleIdentifier)\""
 }
@@ -33,4 +34,16 @@ public protocol ProxyHelperProtocol {
         completion: @escaping (Bool, Bool, String?) -> Void)
     func getSystemProxyExceptions(completion: @escaping (Bool, String?, String?) -> Void)
     func setSystemProxyExceptions(serializedExceptions: String, completion: @escaping (Bool, String?) -> Void)
+    func startPrivilegedCore(
+        engine: String,
+        configPath: String,
+        workingDirectory: String,
+        logPath: String,
+        memoryLimitBytes: Int64,
+        completion: @escaping (Bool, Int32, String?) -> Void)
+    func stopPrivilegedCore(
+        graceTimeoutMs: Int,
+        completion: @escaping (Bool, String?) -> Void)
+    func getPrivilegedCoreStatus(
+        completion: @escaping (Bool, Bool, Int32, String?, Int32, String?) -> Void)
 }

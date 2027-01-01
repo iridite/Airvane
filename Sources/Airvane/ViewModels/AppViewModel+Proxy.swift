@@ -214,7 +214,11 @@ extension AppViewModel {
         let timeout = group.timeout.flatMap { $0 > 0 ? $0 : nil } ?? defaultHealthcheckTimeoutMilliseconds
         await runRefresh {
             let response: GroupDelayMeasurement = try await self.clientOrThrow().request(
-                .groupDelay(name: group.name, url: testURL, timeout: timeout))
+                .groupDelay(
+                    name: group.name,
+                    url: testURL,
+                    timeout: timeout,
+                    minimumRequestTimeout: self.coreCapabilities.groupDelayTimeoutFloorSeconds))
             self.applyMeasuredNodeDelays(response.values)
             if syncAfterMeasurement {
                 self.proxyStore.flushMeasuredDelays()

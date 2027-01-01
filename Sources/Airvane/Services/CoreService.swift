@@ -9,23 +9,41 @@ enum CoreLifecycleStatus: Equatable {
 }
 
 protocol MihomoControlling: AnyObject, Sendable {
+    var engineKind: CoreEngineKind { get set }
     var status: CoreLifecycleStatus { get }
     var isRunning: Bool { get }
+    var isRunningViaPrivilegedHelper: Bool { get }
     var detectedBinaryPath: String? { get }
     func validateConfigAsync(configPath: String) async throws
     @discardableResult
-    func startAsync(configPath: String, controller: String) async throws -> CoreLifecycleStatus
+    func startAsync(
+        configPath: String,
+        controller: String,
+        preferPrivileged: Bool,
+        memoryLimitBytes: Int64) async throws -> CoreLifecycleStatus
     func stop()
     func stopAsync() async
     @discardableResult
-    func restartAsync(configPath: String, controller: String) async throws -> CoreLifecycleStatus
+    func restartAsync(
+        configPath: String,
+        controller: String,
+        preferPrivileged: Bool,
+        memoryLimitBytes: Int64) async throws -> CoreLifecycleStatus
 
     func validateConfig(configPath: String) async throws
     @discardableResult
-    func start(configPath: String, controller: String) async throws -> CoreLifecycleStatus
+    func start(
+        configPath: String,
+        controller: String,
+        preferPrivileged: Bool,
+        memoryLimitBytes: Int64) async throws -> CoreLifecycleStatus
     func stopImmediately()
     @discardableResult
-    func restart(configPath: String, controller: String) async throws -> CoreLifecycleStatus
+    func restart(
+        configPath: String,
+        controller: String,
+        preferPrivileged: Bool,
+        memoryLimitBytes: Int64) async throws -> CoreLifecycleStatus
 }
 
 extension MihomoControlling {
@@ -34,8 +52,17 @@ extension MihomoControlling {
     }
 
     @discardableResult
-    func start(configPath: String, controller: String) async throws -> CoreLifecycleStatus {
-        try await self.startAsync(configPath: configPath, controller: controller)
+    func start(
+        configPath: String,
+        controller: String,
+        preferPrivileged: Bool = false,
+        memoryLimitBytes: Int64 = 0) async throws -> CoreLifecycleStatus
+    {
+        try await self.startAsync(
+            configPath: configPath,
+            controller: controller,
+            preferPrivileged: preferPrivileged,
+            memoryLimitBytes: memoryLimitBytes)
     }
 
     func stopImmediately() {
@@ -47,18 +74,27 @@ extension MihomoControlling {
     }
 
     @discardableResult
-    func restart(configPath: String, controller: String) async throws -> CoreLifecycleStatus {
-        try await self.restartAsync(configPath: configPath, controller: controller)
+    func restart(
+        configPath: String,
+        controller: String,
+        preferPrivileged: Bool = false,
+        memoryLimitBytes: Int64 = 0) async throws -> CoreLifecycleStatus
+    {
+        try await self.restartAsync(
+            configPath: configPath,
+            controller: controller,
+            preferPrivileged: preferPrivileged,
+            memoryLimitBytes: memoryLimitBytes)
     }
 }
 
 enum MihomoBinaryResolutionError: LocalizedError {
-    case binaryNotFound(expectedDirectory: String)
+    case binaryNotFound(expectedBinaryName: String, expectedDirectory: String)
 
     var errorDescription: String? {
         switch self {
-        case let .binaryNotFound(expectedDirectory):
-            "mihomo binary not found. Expected an executable named 'mihomo' in \(expectedDirectory)."
+        case let .binaryNotFound(expectedBinaryName, expectedDirectory):
+            "\(expectedBinaryName) binary not found. Expected an executable named '\(expectedBinaryName)' in \(expectedDirectory)."
         }
     }
 }
@@ -168,17 +204,26 @@ private final class ProcessOutputBox: @unchecked Sendable {
 }
 
 final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
+    private var _engineKind: CoreEngineKind = .mihomo
+    var engineKind: CoreEngineKind {
+        get { self.lock.withLock { self._engineKind } }
+        set { self.lock.withLock { self._engineKind = newValue } }
+    }
+
     private var _status: CoreLifecycleStatus = .stopped
     var status: CoreLifecycleStatus {
         self.lock.withLock { self._status }
     }
     private var process: Process?
+    private var privilegedPid: Int32?
+    private var privilegedMonitorTask: Task<Void, Never>?
     private var stdoutHandle: FileHandle?
     private var stderrHandle: FileHandle?
     private var intentionalStop = false
     private let lock = NSLock()
     private let fileManager: FileManager
     private let workingDirectoryManager: WorkingDirectoryManager
+    private let systemProxyService: SystemProxyService
     private let lifecycleQueue: DispatchQueue
     private let validationQueue: DispatchQueue
     private let configValidationTimeout: TimeInterval
@@ -187,31 +232,40 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
     var onTermination: ((Int32) -> Void)?
 
     var detectedBinaryPath: String? {
-        try? self.resolveMihomoBinary()
+        try? self.resolveCoreBinary(for: self.engineKind)
     }
 
     func detectedBinaryPathAsync() async -> String? {
-        await withCheckedContinuation { continuation in
+        let engine = self.engineKind
+        return await withCheckedContinuation { continuation in
             self.validationQueue.async {
-                continuation.resume(returning: try? self.resolveMihomoBinary())
+                continuation.resume(returning: try? self.resolveCoreBinary(for: engine))
             }
+        }
+    }
+
+    var isRunningViaPrivilegedHelper: Bool {
+        self.lock.withLock {
+            self.privilegedPid != nil
         }
     }
 
     var isRunning: Bool {
         self.lock.withLock {
-            self.process?.isRunning == true
+            self.process?.isRunning == true || self.privilegedPid != nil
         }
     }
 
     init(
         workingDirectoryManager: WorkingDirectoryManager = WorkingDirectoryManager(),
+        systemProxyService: SystemProxyService = SystemProxyService(),
         fileManager: FileManager = .default,
         configValidationTimeout: TimeInterval = 10,
         lifecycleQueue: DispatchQueue? = nil,
         validationQueue: DispatchQueue? = nil)
     {
         self.workingDirectoryManager = workingDirectoryManager
+        self.systemProxyService = systemProxyService
         self.fileManager = fileManager
         self.configValidationTimeout = configValidationTimeout
         self.lifecycleQueue = lifecycleQueue
@@ -225,14 +279,18 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
     }
 
     func validateConfig(configPath: String) throws {
-        let binary = try resolveMihomoBinary()
+        let engine = self.engineKind
+        let capabilities = engine.capabilities
+        let binary = try resolveCoreBinary(for: engine)
 
         let workingDirectoryURL = Self.resolveWorkingDirectoryURL(configPath: configPath)
 
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: binary)
         proc.currentDirectoryURL = workingDirectoryURL
-        proc.arguments = ["-d", workingDirectoryURL.path, "-f", configPath, "-t"]
+        proc.arguments = capabilities.validateArguments(
+            workingDirectoryPath: workingDirectoryURL.path,
+            configPath: configPath)
 
         let outputPipe = Pipe()
         proc.standardOutput = outputPipe
@@ -243,7 +301,8 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
         } catch {
             try? outputPipe.fileHandleForWriting.close()
             try? outputPipe.fileHandleForReading.close()
-            throw MihomoConfigValidationError.launchFailed("Failed to run mihomo -t: \(error.localizedDescription)")
+            throw MihomoConfigValidationError.launchFailed(
+                "Failed to run \(capabilities.binaryName) -t: \(error.localizedDescription)")
         }
 
         // Close parent's write end so the reader sees EOF immediately when the child exits.
@@ -296,25 +355,40 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
     }
 
     @discardableResult
-    func start(configPath: String, controller: String) throws -> CoreLifecycleStatus {
-        if let runningPid = lock.withLock({ process?.isRunning == true ? process?.processIdentifier : nil }) {
+    func start(
+        configPath: String,
+        controller: String,
+        memoryLimitBytes: Int64 = 0) throws -> CoreLifecycleStatus
+    {
+        if let runningPid = lock.withLock({
+            self.process?.isRunning == true ? self.process?.processIdentifier : self.privilegedPid
+        }) {
             return .running(pid: runningPid)
         }
+
+        let engine = self.engineKind
+        let capabilities = engine.capabilities
 
         self.lock.withLock {
             self.intentionalStop = false
             self._status = .starting
         }
 
-        let binary = try resolveMihomoBinary()
+        let binary = try resolveCoreBinary(for: engine)
+        let workingDirectoryURL = Self.resolveWorkingDirectoryURL(configPath: configPath)
+        let effectiveConfigPath = try self.prepareEffectiveConfigPath(
+            configPath: configPath,
+            controller: controller,
+            capabilities: capabilities)
+
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: binary)
-
-        let workingDirectoryURL = Self.resolveWorkingDirectoryURL(configPath: configPath)
         proc.currentDirectoryURL = workingDirectoryURL
-
-        let args = ["-d", workingDirectoryURL.path, "-f", configPath, "-ext-ctl", controller]
-        proc.arguments = args
+        proc.arguments = capabilities.launchArguments(
+            workingDirectoryPath: workingDirectoryURL.path,
+            configPath: effectiveConfigPath,
+            controller: controller,
+            memoryLimitBytes: memoryLimitBytes)
 
         let stdout = Pipe()
         let stderr = Pipe()
@@ -342,35 +416,168 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
                 self._status = runningStatus
             }
             let startMessage =
-                "[mihomo started] pid=\(proc.processIdentifier) " +
+                "[\(capabilities.binaryName) started] pid=\(proc.processIdentifier) " +
                 "controller=\(controller) " +
                 "binary=\(binary) " +
                 "workdir=\(workingDirectoryURL.path)"
             self.onLog?(startMessage)
             return runningStatus
         } catch {
-            let reason = "Failed to launch mihomo: \(error.localizedDescription)"
+            let reason = "Failed to launch \(capabilities.binaryName): \(error.localizedDescription)"
             self.lock.withLock {
                 self._status = .failed(reason: reason)
                 self.intentionalStop = false
                 self.releasePipeHandlesLocked()
             }
-            self.onLog?("[mihomo error] \(reason)")
+            self.onLog?("[\(capabilities.binaryName) error] \(reason)")
             throw error
         }
     }
 
     @discardableResult
-    func startAsync(configPath: String, controller: String) async throws -> CoreLifecycleStatus {
-        try await self.runBlockingOperation(on: self.lifecycleQueue) {
-            try self.start(configPath: configPath, controller: controller)
+    func startAsync(
+        configPath: String,
+        controller: String,
+        preferPrivileged: Bool = false,
+        memoryLimitBytes: Int64 = 0) async throws -> CoreLifecycleStatus
+    {
+        let engine = self.engineKind
+        if preferPrivileged, engine.capabilities.tunPrivilegeModel == .privilegedHelperDaemon {
+            return try await self.startViaPrivilegedHelperAsync(
+                engine: engine,
+                configPath: configPath,
+                controller: controller,
+                memoryLimitBytes: memoryLimitBytes)
+        }
+        return try await self.runBlockingOperation(on: self.lifecycleQueue) {
+            try self.start(configPath: configPath, controller: controller, memoryLimitBytes: memoryLimitBytes)
+        }
+    }
+
+    private func startViaPrivilegedHelperAsync(
+        engine: CoreEngineKind,
+        configPath: String,
+        controller: String,
+        memoryLimitBytes: Int64) async throws -> CoreLifecycleStatus
+    {
+        if let runningPid = lock.withLock({
+            self.process?.isRunning == true ? self.process?.processIdentifier : self.privilegedPid
+        }) {
+            return .running(pid: runningPid)
+        }
+
+        let capabilities = engine.capabilities
+        self.lock.withLock {
+            self.intentionalStop = false
+            self._status = .starting
+        }
+
+        do {
+            try self.workingDirectoryManager.bootstrapDirectories(fileManager: self.fileManager)
+            let workingDirectoryURL = Self.resolveWorkingDirectoryURL(configPath: configPath)
+            let effectiveConfigPath = try self.prepareEffectiveConfigPath(
+                configPath: configPath,
+                controller: controller,
+                capabilities: capabilities)
+            let logPath = self.workingDirectoryManager.logsDirectoryURL
+                .appendingPathComponent("\(capabilities.binaryName).log", isDirectory: false)
+                .path
+
+            let pid = try await self.systemProxyService.startPrivilegedCore(
+                engine: engine,
+                configPath: effectiveConfigPath,
+                workingDirectory: workingDirectoryURL.path,
+                logPath: logPath,
+                memoryLimitBytes: memoryLimitBytes)
+
+            let runningStatus = CoreLifecycleStatus.running(pid: pid)
+            self.lock.withLock {
+                self.privilegedPid = pid
+                self._status = runningStatus
+            }
+            self.startPrivilegedCoreMonitor(expectedPid: pid, binaryName: capabilities.binaryName)
+            let startMessage =
+                "[\(capabilities.binaryName) started via helper] pid=\(pid) " +
+                "controller=\(controller) " +
+                "binary=\(capabilities.privilegedBinaryPath) " +
+                "workdir=\(workingDirectoryURL.path)"
+            self.onLog?(startMessage)
+            return runningStatus
+        } catch {
+            let reason = "Failed to launch \(capabilities.binaryName) via helper: \(error.localizedDescription)"
+            self.lock.withLock {
+                self._status = .failed(reason: reason)
+                self.intentionalStop = false
+            }
+            self.onLog?("[\(capabilities.binaryName) error] \(reason)")
+            throw error
+        }
+    }
+
+    private func startPrivilegedCoreMonitor(expectedPid: Int32, binaryName: String) {
+        self.lock.withLock {
+            self.privilegedMonitorTask?.cancel()
+            self.privilegedMonitorTask = Task.detached(priority: .utility) { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 3_000_000_000)
+                    guard !Task.isCancelled, let self else { return }
+                    guard let status = try? await self.systemProxyService.getPrivilegedCoreStatus() else {
+                        continue
+                    }
+                    if status.running, status.pid == expectedPid {
+                        continue
+                    }
+                    self.handlePrivilegedTermination(
+                        expectedPid: expectedPid,
+                        binaryName: binaryName,
+                        exitCode: status.lastExitCode)
+                    return
+                }
+            }
+        }
+    }
+
+    private func handlePrivilegedTermination(expectedPid: Int32, binaryName: String, exitCode: Int32) {
+        let outcome = self.lock.withLock { () -> (handled: Bool, intentional: Bool) in
+            guard self.privilegedPid == expectedPid else {
+                return (false, false)
+            }
+            let intentional = self.intentionalStop
+            self.intentionalStop = false
+            self.privilegedPid = nil
+            self.privilegedMonitorTask?.cancel()
+            self.privilegedMonitorTask = nil
+            self._status = .stopped
+            return (true, intentional)
+        }
+
+        guard outcome.handled else { return }
+        if outcome.intentional {
+            self.onLog?("[\(binaryName) stopped] exit=\(exitCode)")
+        } else {
+            self.onLog?("[\(binaryName) terminated] exit=\(exitCode)")
+            self.onTermination?(exitCode)
         }
     }
 
     func stop() {
-        let running: Process? = self.lock.withLock {
+        let (running, activePrivilegedPid): (Process?, Int32?) = self.lock.withLock {
             self.intentionalStop = true
-            return self.process
+            self.privilegedMonitorTask?.cancel()
+            self.privilegedMonitorTask = nil
+            return (self.process, self.privilegedPid)
+        }
+
+        if let pid = activePrivilegedPid {
+            let name = self.engineKind.capabilities.binaryName
+            self.onLog?("[\(name) stop via helper] pid=\(pid)")
+            self.systemProxyService.stopPrivilegedCoreBlocking(graceTimeoutMs: 1500, timeout: 2.5)
+            self.lock.withLock {
+                self.privilegedPid = nil
+                self._status = .stopped
+                self.intentionalStop = false
+            }
+            self.onLog?("[\(name) stopped] exit=0")
         }
 
         guard let running else {
@@ -402,9 +609,22 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
     }
 
     func stopImmediately() {
-        let running: Process? = self.lock.withLock {
+        let (running, activePrivilegedPid): (Process?, Int32?) = self.lock.withLock {
             self.intentionalStop = true
-            return self.process
+            self.privilegedMonitorTask?.cancel()
+            self.privilegedMonitorTask = nil
+            return (self.process, self.privilegedPid)
+        }
+
+        if let pid = activePrivilegedPid {
+            let name = self.engineKind.capabilities.binaryName
+            self.onLog?("[\(name) stop via helper] pid=\(pid)")
+            self.systemProxyService.stopPrivilegedCoreBlocking(graceTimeoutMs: 800, timeout: 1.2)
+            self.lock.withLock {
+                self.privilegedPid = nil
+                self._status = .stopped
+                self.intentionalStop = false
+            }
         }
 
         guard let running, running.isRunning else {
@@ -431,22 +651,41 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
     }
 
     func stopAsync() async {
+        let hasPrivileged = self.lock.withLock { () -> Bool in
+            guard self.privilegedPid != nil else { return false }
+            self.intentionalStop = true
+            self.privilegedMonitorTask?.cancel()
+            self.privilegedMonitorTask = nil
+            return true
+        }
+        if hasPrivileged {
+            let name = self.engineKind.capabilities.binaryName
+            try? await self.systemProxyService.stopPrivilegedCore(graceTimeoutMs: 1500)
+            self.lock.withLock {
+                self.privilegedPid = nil
+                self._status = .stopped
+                self.intentionalStop = false
+            }
+            self.onLog?("[\(name) stopped] exit=0")
+        }
         await self.runBlockingOperation(on: self.lifecycleQueue) {
             self.stop()
         }
     }
 
     @discardableResult
-    func restart(configPath: String, controller: String) throws -> CoreLifecycleStatus {
-        self.stop()
-        return try self.start(configPath: configPath, controller: controller)
-    }
-
-    @discardableResult
-    func restartAsync(configPath: String, controller: String) async throws -> CoreLifecycleStatus {
-        try await self.runBlockingOperation(on: self.lifecycleQueue) {
-            try self.restart(configPath: configPath, controller: controller)
-        }
+    func restartAsync(
+        configPath: String,
+        controller: String,
+        preferPrivileged: Bool = false,
+        memoryLimitBytes: Int64 = 0) async throws -> CoreLifecycleStatus
+    {
+        await self.stopAsync()
+        return try await self.startAsync(
+            configPath: configPath,
+            controller: controller,
+            preferPrivileged: preferPrivileged,
+            memoryLimitBytes: memoryLimitBytes)
     }
 
     private func handleProcessTermination(_ terminatedProcess: Process, code: Int32) {
@@ -512,10 +751,40 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
         max(1, Int(self.configValidationTimeout.rounded(.awayFromZero)))
     }
 
-    private func resolveMihomoBinary() throws -> String {
+    private func prepareEffectiveConfigPath(
+        configPath: String,
+        controller: String,
+        capabilities: CoreCapabilities) throws -> String
+    {
+        guard !capabilities.supportsExternalControllerFlag else {
+            return configPath
+        }
+        let raw = try String(contentsOfFile: configPath, encoding: .utf8)
+        let hasExternalController = raw
+            .split(whereSeparator: \.isNewline)
+            .contains { line in
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                guard !trimmed.isEmpty, !trimmed.hasPrefix("#") else { return false }
+                let hasNoIndent = !line.hasPrefix(" ") && !line.hasPrefix("\t")
+                return hasNoIndent && trimmed.hasPrefix("external-controller:")
+            }
+        guard !hasExternalController else {
+            return configPath
+        }
+
+        // ponytail: concord run has no -ext-ctl flag; prepend controller into a disposable runtime copy only when missing.
+        try self.workingDirectoryManager.bootstrapDirectories(fileManager: self.fileManager)
+        let runtimeURL = self.workingDirectoryManager.concordRuntimeConfigURL
+        let synthesized = "external-controller: \"\(controller)\"\n" + raw
+        try synthesized.write(to: runtimeURL, atomically: true, encoding: .utf8)
+        return runtimeURL.path
+    }
+
+    private func resolveCoreBinary(for engine: CoreEngineKind) throws -> String {
         try self.workingDirectoryManager.bootstrapDirectories(fileManager: self.fileManager)
 
-        let managedBinaryPath = self.workingDirectoryManager.managedMihomoBinaryURL.path
+        let binaryName = engine.capabilities.binaryName
+        let managedBinaryPath = self.workingDirectoryManager.managedCoreBinaryURL(for: engine).path
 
         if self.fileManager.fileExists(atPath: managedBinaryPath) {
             try self.ensureExecutableIfNeeded(at: managedBinaryPath)
@@ -525,26 +794,29 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
             }
         }
 
-        if let bundledBinaryPath = self.firstBundledExecutableBinaryPath() {
-            try self.validateBinarySecurity(at: bundledBinaryPath)
-            let migratedBinaryPath = try self.copyBundledBinaryToManagedCore(
-                bundledPath: bundledBinaryPath,
-                managedPath: managedBinaryPath)
-            try self.validateBinarySecurity(at: migratedBinaryPath)
-            return migratedBinaryPath
+        if engine == .mihomo {
+            if let bundledBinaryPath = self.firstBundledExecutableBinaryPath() {
+                try self.validateBinarySecurity(at: bundledBinaryPath)
+                let migratedBinaryPath = try self.copyBundledBinaryToManagedCore(
+                    bundledPath: bundledBinaryPath,
+                    managedPath: managedBinaryPath)
+                try self.validateBinarySecurity(at: migratedBinaryPath)
+                return migratedBinaryPath
+            }
+
+            if let bundledCompressedBinaryPath = self.firstBundledCompressedBinaryPath() {
+                try self.validateBinarySecurity(at: bundledCompressedBinaryPath)
+                let migratedBinaryPath = try self.decompressBundledBinaryToManagedCore(
+                    compressedPath: bundledCompressedBinaryPath,
+                    managedPath: managedBinaryPath)
+                try self.validateBinarySecurity(at: migratedBinaryPath)
+                return migratedBinaryPath
+            }
         }
 
-        guard let bundledCompressedBinaryPath = self.firstBundledCompressedBinaryPath() else {
-            throw MihomoBinaryResolutionError.binaryNotFound(
-                expectedDirectory: self.workingDirectoryManager.coreDirectoryURL.path)
-        }
-
-        try self.validateBinarySecurity(at: bundledCompressedBinaryPath)
-        let migratedBinaryPath = try self.decompressBundledBinaryToManagedCore(
-            compressedPath: bundledCompressedBinaryPath,
-            managedPath: managedBinaryPath)
-        try self.validateBinarySecurity(at: migratedBinaryPath)
-        return migratedBinaryPath
+        throw MihomoBinaryResolutionError.binaryNotFound(
+            expectedBinaryName: binaryName,
+            expectedDirectory: self.workingDirectoryManager.coreDirectoryURL.path)
     }
 
     private func firstBundledExecutableBinaryPath() -> String? {

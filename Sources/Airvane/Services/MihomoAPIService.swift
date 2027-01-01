@@ -56,7 +56,7 @@ enum Endpoint {
     case putConfigs(force: Bool, path: String, payload: String?)
     case patchConfigs(body: [String: JSONValue])
 
-    case groupDelay(name: String, url: String, timeout: Int)
+    case groupDelay(name: String, url: String, timeout: Int, minimumRequestTimeout: TimeInterval? = nil)
 
     case proxies
     case proxyDelay(name: String, url: String, timeout: Int)
@@ -107,7 +107,7 @@ enum Endpoint {
         case .memory: "/memory"
         case .logs: "/logs"
         case .getConfigs, .putConfigs, .patchConfigs: "/configs"
-        case let .groupDelay(name, _, _): "/group/\(name.urlPathSegmentEscaped)/delay"
+        case let .groupDelay(name, _, _, _): "/group/\(name.urlPathSegmentEscaped)/delay"
         case .proxies: "/proxies"
         case let .proxyDelay(name, _, _): "/proxies/\(name.urlPathSegmentEscaped)/delay"
         case let .switchProxy(name, _): "/proxies/\(name.urlPathSegmentEscaped)"
@@ -142,7 +142,7 @@ enum Endpoint {
             self.optionalQueryItem(name: "level", value: level)
         case let .putConfigs(force, _, _):
             force ? [URLQueryItem(name: "force", value: "true")] : []
-        case let .groupDelay(_, url, timeout), let .proxyDelay(_, url, timeout):
+        case let .groupDelay(_, url, timeout, _), let .proxyDelay(_, url, timeout):
             self.healthcheckQueryItems(url: url, timeout: timeout)
         case let .proxyProviderHealthcheck(_, url, timeout), let .proxyProviderProxyHealthcheck(_, _, url, timeout):
             self.healthcheckQueryItems(url: url, timeout: timeout)
@@ -178,8 +178,9 @@ enum Endpoint {
         switch self {
         case .proxyProviderHealthcheck:
             180
-        case let .groupDelay(_, _, timeout),
-             let .proxyDelay(_, _, timeout),
+        case let .groupDelay(_, _, timeout, minimumRequestTimeout):
+            max(minimumRequestTimeout ?? 5, TimeInterval(timeout) / 1000.0 + 2)
+        case let .proxyDelay(_, _, timeout),
              let .proxyProviderProxyHealthcheck(_, _, _, timeout):
             max(5, TimeInterval(timeout) / 1000.0 + 2)
         case .upgradeCore, .upgradeGeo, .upgradeUI:

@@ -36,7 +36,15 @@ struct WorkingDirectoryManager {
     }
 
     var managedMihomoBinaryURL: URL {
-        self.coreDirectoryURL.appendingPathComponent("mihomo", isDirectory: false)
+        self.managedCoreBinaryURL(for: .mihomo)
+    }
+
+    func managedCoreBinaryURL(for engine: CoreEngineKind) -> URL {
+        self.coreDirectoryURL.appendingPathComponent(engine.capabilities.binaryName, isDirectory: false)
+    }
+
+    var concordRuntimeConfigURL: URL {
+        self.stateDirectoryURL.appendingPathComponent("concord-runtime.yaml", isDirectory: false)
     }
 
     func bootstrapDirectories(fileManager: FileManager = .default) throws {

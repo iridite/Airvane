@@ -94,7 +94,11 @@ extension AppViewModel {
         guard self.memoryGuardEnabled else { return }
         let thresholdBytes = Int64(self.memoryGuardThresholdMB) * 1_048_576
         if self.memoryGuardEngine?.thresholdBytes != thresholdBytes {
-            self.memoryGuardEngine = MemoryGuardEngine(thresholdBytes: thresholdBytes)
+            var engine = MemoryGuardEngine(thresholdBytes: thresholdBytes)
+            if !self.coreCapabilities.supportsDebugGC {
+                engine.markGCUnsupported()
+            }
+            self.memoryGuardEngine = engine
         }
         self.updateDataAcquisitionPolicy()
     }

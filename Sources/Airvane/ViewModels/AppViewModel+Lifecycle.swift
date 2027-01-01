@@ -63,7 +63,11 @@ extension AppViewModel {
 
             let launchController = applyExternalControllerFromSelectedConfigFile(configPath: configPath)
             statusText = "Starting"
-            _ = try await self.processManager.start(configPath: configPath, controller: launchController)
+            _ = try await self.processManager.start(
+                configPath: configPath,
+                controller: launchController,
+                preferPrivileged: self.shouldLaunchCorePrivileged(tunEnabled: settingsOverlay.tunEnabled),
+                memoryLimitBytes: self.coreLaunchMemoryLimitBytes())
 
             await self.completeCoreBootstrap(
                 configPath: configPath,
@@ -270,8 +274,13 @@ extension AppViewModel {
                 fallbackRecovery: recoverySnapshotBeforeRestart,
                 transitionKind: .restart,
                 disableRuntimeTunBeforeStop: false)
-            let settingsOverlay = self.overlayApplyingPendingCoreFeatureRecovery(currentEditableSettingsSnapshot())
-            _ = try await self.processManager.restart(configPath: configPath, controller: launchController)
+            var settingsOverlay = self.overlayApplyingPendingCoreFeatureRecovery(currentEditableSettingsSnapshot())
+            settingsOverlay = try await self.prepareTunOverlayForCoreStartup(settingsOverlay)
+            _ = try await self.processManager.restart(
+                configPath: configPath,
+                controller: launchController,
+                preferPrivileged: self.shouldLaunchCorePrivileged(tunEnabled: settingsOverlay.tunEnabled),
+                memoryLimitBytes: self.coreLaunchMemoryLimitBytes())
             await self.completeCoreBootstrap(
                 configPath: configPath,
                 settingsOverlay: settingsOverlay,
@@ -294,6 +303,37 @@ extension AppViewModel {
             title: self.tr("app.core.alert.restart_failed.title"),
             message: message,
             dedupeKey: "core-restart-failed")
+    }
+
+    func shouldLaunchCorePrivileged(tunEnabled: Bool) -> Bool {
+        !self.isRemoteTarget
+            && tunEnabled
+            && self.coreCapabilities.tunPrivilegeModel == .privilegedHelperDaemon
+    }
+
+    func coreLaunchMemoryLimitBytes() -> Int64 {
+        guard self.coreEngine == .concord, self.memoryGuardThresholdMB > 0 else { return 0 }
+        return Int64(self.memoryGuardThresholdMB) * 1_048_576
+    }
+
+    func switchCoreEngine(to newEngine: CoreEngineKind) async {
+        guard !self.isRemoteTarget else { return }
+        guard newEngine != self.coreEngine else { return }
+
+        let wasRunning = self.isRuntimeRunning
+        if wasRunning {
+            await self.stopCore(trigger: .manual)
+        }
+
+        self.coreEngine = newEngine
+        await self.resolveMihomoBinaryPathInBackground()
+        if !self.coreCapabilities.supportsDebugGC {
+            self.memoryGuardEngine?.markGCUnsupported()
+        }
+
+        if wasRunning {
+            await self.startCore(trigger: .manual)
+        }
     }
 
     func performPrimaryCoreAction() async {

@@ -26,6 +26,18 @@ extension AppViewModel {
             }
 
             guard self.isRemoteTarget || self.isRuntimeRunning else { return }
+
+            if enabled,
+               !self.isRemoteTarget,
+               self.coreCapabilities.tunPrivilegeModel == .privilegedHelperDaemon,
+               !self.processManager.isRunningViaPrivilegedHelper
+            {
+                self.isTunEnabled = true
+                self.persistEditableSettingsSnapshot()
+                await self.restartCore(trigger: .restart)
+                return
+            }
+
             try await self.patchTunConfig(enable: enabled)
 
             let config = try await fetchRuntimeConfigSnapshot()
@@ -51,6 +63,9 @@ extension AppViewModel {
     static let mipsStackMinimumCoreVersion = "1.19.31"
 
     var isMipsStackSupported: Bool {
+        if self.coreCapabilities.supportsAllTunStacksWithoutVersionCheck {
+            return true
+        }
         let trimmed = self.version.trimmingCharacters(in: .whitespacesAndNewlines)
         let lower = trimmed.lowercased()
         // Mihomo Alpha builds report versions like "alpha-6256b43" which always include
@@ -92,6 +107,17 @@ extension AppViewModel {
                 try await self.ensureTunPermissions(requestIfMissing: true)
             }
             guard self.isRemoteTarget || self.isRuntimeRunning else { return }
+
+            if !self.isRemoteTarget,
+               self.coreCapabilities.tunPrivilegeModel == .privilegedHelperDaemon,
+               !self.processManager.isRunningViaPrivilegedHelper
+            {
+                self.defaults.set(stack, forKey: self.tunStackKey)
+                self.isTunEnabled = true
+                self.persistEditableSettingsSnapshot()
+                await self.restartCore(trigger: .restart)
+                return
+            }
 
             try await self.patchTunConfig(enable: true, stack: stack)
 
@@ -191,18 +217,23 @@ extension AppViewModel {
     }
 
     func ensureTunPermissions(requestIfMissing: Bool) async throws {
+        let engine = self.coreEngine
         guard let binaryPath = await self.resolvedMihomoBinaryPathAsync() else {
             throw TunPermissionServiceError.coreBinaryNotFound
         }
 
+        if engine.capabilities.tunPrivilegeModel == .privilegedHelperDaemon {
+            try await self.systemProxyService.ensurePrivilegedHelperReady(installIfNeeded: requestIfMissing)
+        }
+
         do {
-            try self.tunPermissionService.validateCurrentPermissions(binaryPath: binaryPath)
+            try self.tunPermissionService.validateCurrentPermissions(binaryPath: binaryPath, engine: engine)
         } catch TunPermissionServiceError.permissionMissing {
             guard requestIfMissing else {
                 throw TunPermissionServiceError.permissionMissing
             }
             appendLog(level: "info", message: tr("log.tun.permission_requesting"))
-            try await self.tunPermissionService.grantPermissions(binaryPath: binaryPath)
+            try await self.tunPermissionService.grantPermissions(binaryPath: binaryPath, engine: engine)
             appendLog(level: "info", message: tr("log.tun.permission_granted"))
         }
     }

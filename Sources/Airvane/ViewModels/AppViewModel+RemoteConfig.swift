@@ -529,6 +529,9 @@ extension AppViewModel {
     }
 
     private func resolvedMihomoVersionForSubscriptionUserAgent() async -> String {
+        guard self.coreEngine == .mihomo || self.isRemoteTarget else {
+            return Self.defaultMihomoVersionForUserAgent
+        }
         if let current = normalizedMihomoVersionForUserAgent(self.version) {
             return current
         }

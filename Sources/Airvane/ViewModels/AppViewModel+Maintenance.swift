@@ -90,7 +90,7 @@ extension AppViewModel {
                 self.appendLog(level: "info", message: tr("log.action.success", tr("log.action_name.trigger_gc")))
             }
             return .succeeded
-        } catch APIError.statusCode(404, _) {
+        } catch APIError.statusCode(404, _), APIError.statusCode(501, _) {
             if !silent {
                 self.appendLog(level: "warning", message: tr("log.core_gc.requires_debug"))
             }

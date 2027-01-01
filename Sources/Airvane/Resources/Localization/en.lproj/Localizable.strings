@@ -447,6 +447,7 @@
 "app.memoryguard.tripped" = "Kernel memory stayed above %d MB after %d automatic restarts; memory guard is now disabled.";
 "ui.banner.memory_guard.restarted" = "Memory Guard Restarted Core";
 "ui.banner.memory_guard.tripped" = "Memory Guard Disabled";
+"ui.settings.core_engine" = "Core Engine";
 "ui.settings.core_channel" = "Core Upgrade Channel";
 "ui.settings.core_channel.release" = "Release";
 "ui.settings.core_channel.alpha" = "Alpha";

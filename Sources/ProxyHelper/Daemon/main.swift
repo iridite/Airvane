@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import ProxyHelperShared
 import Security
@@ -411,8 +412,230 @@ private final class SystemProxyConfigurator {
     }
 }
 
+private final class PrivilegedCoreController: @unchecked Sendable {
+    private enum CoreError: LocalizedError {
+        case unsupportedEngine(String)
+        case invalidPath(String)
+        case insecureBinary(String)
+        case launchFailed(String)
+
+        var errorDescription: String? {
+            switch self {
+            case let .unsupportedEngine(engine):
+                "Unsupported privileged core engine: \(engine)"
+            case let .invalidPath(detail):
+                "Invalid privileged core path: \(detail)"
+            case let .insecureBinary(detail):
+                "Privileged core binary failed security check: \(detail)"
+            case let .launchFailed(detail):
+                "Failed to launch privileged core: \(detail)"
+            }
+        }
+    }
+
+    // ponytail: only concord uses daemon-managed elevation today; widen when another core needs it.
+    private static let allowedEngines: Set<String> = ["concord"]
+    private let lock = NSLock()
+    private var process: Process?
+    private var runningEngine: String?
+    private var lastExitCode: Int32 = 0
+    private var logHandle: FileHandle?
+
+    func start(
+        engine: String,
+        configPath: String,
+        workingDirectory: String,
+        logPath: String,
+        memoryLimitBytes: Int64) throws -> Int32
+    {
+        let normalizedEngine = engine.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard Self.allowedEngines.contains(normalizedEngine) else {
+            throw CoreError.unsupportedEngine(engine)
+        }
+
+        let binaryPath = try self.validatedPrivilegedBinaryPath(engine: normalizedEngine)
+        let validatedWorkdir = try self.validatedExistingPath(workingDirectory, expectDirectory: true)
+        let validatedConfig = try self.validatedExistingPath(configPath, expectDirectory: false)
+        let validatedLogPath = try self.validatedLogFilePath(logPath)
+
+        self.stop(graceTimeoutMs: 1500)
+
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: binaryPath)
+        proc.currentDirectoryURL = URL(fileURLWithPath: validatedWorkdir)
+        var arguments = ["run", "-d", validatedWorkdir, "-f", validatedConfig]
+        if memoryLimitBytes > 0 {
+            arguments.append(contentsOf: ["--memory-limit", String(memoryLimitBytes)])
+        }
+        proc.arguments = arguments
+
+        let outputHandle = try self.openAppendLogHandle(at: validatedLogPath)
+        proc.standardOutput = outputHandle
+        proc.standardError = outputHandle
+
+        proc.terminationHandler = { [weak self] terminated in
+            guard let self else { return }
+            self.lock.lock()
+            if self.process === terminated {
+                self.lastExitCode = terminated.terminationStatus
+                self.process = nil
+                self.runningEngine = nil
+                try? self.logHandle?.close()
+                self.logHandle = nil
+            }
+            self.lock.unlock()
+        }
+
+        do {
+            try proc.run()
+        } catch {
+            try? outputHandle.close()
+            throw CoreError.launchFailed(error.localizedDescription)
+        }
+
+        let pid = proc.processIdentifier
+        self.lock.lock()
+        self.process = proc
+        self.runningEngine = normalizedEngine
+        self.lastExitCode = 0
+        self.logHandle = outputHandle
+        self.lock.unlock()
+        return pid
+    }
+
+    func stop(graceTimeoutMs: Int) {
+        let clampedGraceSeconds = max(0.2, min(10.0, Double(graceTimeoutMs) / 1000.0))
+
+        self.lock.lock()
+        let activeProcess = self.process
+        self.lock.unlock()
+
+        guard let activeProcess else { return }
+
+        if activeProcess.isRunning {
+            activeProcess.terminate()
+            let deadline = Date().addingTimeInterval(clampedGraceSeconds)
+            while activeProcess.isRunning, Date() < deadline {
+                usleep(50_000)
+            }
+            if activeProcess.isRunning {
+                _ = Darwin.kill(activeProcess.processIdentifier, SIGKILL)
+                let killDeadline = Date().addingTimeInterval(0.5)
+                while activeProcess.isRunning, Date() < killDeadline {
+                    usleep(25_000)
+                }
+            }
+        }
+
+        self.lock.lock()
+        if self.process === activeProcess {
+            self.lastExitCode = activeProcess.terminationStatus
+            self.process = nil
+            self.runningEngine = nil
+            try? self.logHandle?.close()
+            self.logHandle = nil
+        }
+        self.lock.unlock()
+    }
+
+    func status() -> (running: Bool, pid: Int32, engine: String?, lastExitCode: Int32) {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        if let process, process.isRunning {
+            return (true, process.processIdentifier, self.runningEngine, 0)
+        }
+        return (false, 0, self.runningEngine, self.lastExitCode)
+    }
+
+    private func validatedPrivilegedBinaryPath(engine: String) throws -> String {
+        let rootDir = ProxyHelperConstants.privilegedCoreRootDirectory
+        let parentDir = (rootDir as NSString).deletingLastPathComponent
+        let binaryPath = (rootDir as NSString).appendingPathComponent(engine)
+
+        try self.verifyRootOwnedNonWritableDirectory(parentDir)
+        try self.verifyRootOwnedNonWritableDirectory(rootDir)
+
+        var st = stat()
+        guard lstat(binaryPath, &st) == 0 else {
+            throw CoreError.insecureBinary("missing binary at \(binaryPath)")
+        }
+        let fileType = st.st_mode & S_IFMT
+        guard fileType == S_IFREG else {
+            throw CoreError.insecureBinary("not a regular file: \(binaryPath)")
+        }
+        guard st.st_uid == 0 else {
+            throw CoreError.insecureBinary("must be owned by root: \(binaryPath)")
+        }
+        guard (st.st_mode & 0o022) == 0 else {
+            throw CoreError.insecureBinary("must not be writable by group/others: \(binaryPath)")
+        }
+        guard (st.st_mode & 0o100) != 0 else {
+            throw CoreError.insecureBinary("must be executable by root: \(binaryPath)")
+        }
+        guard (st.st_mode & 0o4000) == 0 else {
+            throw CoreError.insecureBinary("must not have setuid bit: \(binaryPath)")
+        }
+        return binaryPath
+    }
+
+    private func verifyRootOwnedNonWritableDirectory(_ path: String) throws {
+        var st = stat()
+        guard lstat(path, &st) == 0 else {
+            throw CoreError.insecureBinary("missing directory: \(path)")
+        }
+        guard (st.st_mode & S_IFMT) == S_IFDIR else {
+            throw CoreError.insecureBinary("not a directory: \(path)")
+        }
+        guard st.st_uid == 0 else {
+            throw CoreError.insecureBinary("directory must be owned by root: \(path)")
+        }
+        guard (st.st_mode & 0o022) == 0 else {
+            throw CoreError.insecureBinary("directory must not be writable by group/others: \(path)")
+        }
+    }
+
+    private func validatedExistingPath(_ path: String, expectDirectory: Bool) throws -> String {
+        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix("/"), !trimmed.split(separator: "/").contains("..") else {
+            throw CoreError.invalidPath(path)
+        }
+        var st = stat()
+        guard lstat(trimmed, &st) == 0 else {
+            throw CoreError.invalidPath("not found: \(trimmed)")
+        }
+        let expectedType = expectDirectory ? S_IFDIR : S_IFREG
+        guard (st.st_mode & S_IFMT) == expectedType else {
+            throw CoreError.invalidPath("unexpected file type: \(trimmed)")
+        }
+        return trimmed
+    }
+
+    private func validatedLogFilePath(_ path: String) throws -> String {
+        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix("/"), !trimmed.split(separator: "/").contains("..") else {
+            throw CoreError.invalidPath(path)
+        }
+        let parent = (trimmed as NSString).deletingLastPathComponent
+        _ = try self.validatedExistingPath(parent, expectDirectory: true)
+        var st = stat()
+        if lstat(trimmed, &st) == 0, (st.st_mode & S_IFMT) != S_IFREG {
+            throw CoreError.invalidPath("log path is not a regular file: \(trimmed)")
+        }
+        return trimmed
+    }
+
+    private func openAppendLogHandle(at path: String) throws -> FileHandle {
+        let fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW, 0o644)
+        guard fd >= 0 else {
+            throw CoreError.launchFailed("unable to open log file \(path) (errno=\(errno))")
+        }
+        return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    }
+}
+
 private final class ProxyHelperService: NSObject, ProxyHelperProtocol {
     private let configurator = SystemProxyConfigurator()
+    fileprivate let coreController = PrivilegedCoreController()
 
     func ping(completion: @escaping (Bool, String?) -> Void) {
         completion(true, nil)
@@ -501,10 +724,46 @@ private final class ProxyHelperService: NSObject, ProxyHelperProtocol {
             completion(false, error.localizedDescription)
         }
     }
+
+    func startPrivilegedCore(
+        engine: String,
+        configPath: String,
+        workingDirectory: String,
+        logPath: String,
+        memoryLimitBytes: Int64,
+        completion: @escaping (Bool, Int32, String?) -> Void)
+    {
+        do {
+            let pid = try self.coreController.start(
+                engine: engine,
+                configPath: configPath,
+                workingDirectory: workingDirectory,
+                logPath: logPath,
+                memoryLimitBytes: memoryLimitBytes)
+            completion(true, pid, nil)
+        } catch {
+            completion(false, 0, error.localizedDescription)
+        }
+    }
+
+    func stopPrivilegedCore(
+        graceTimeoutMs: Int,
+        completion: @escaping (Bool, String?) -> Void)
+    {
+        self.coreController.stop(graceTimeoutMs: graceTimeoutMs)
+        completion(true, nil)
+    }
+
+    func getPrivilegedCoreStatus(
+        completion: @escaping (Bool, Bool, Int32, String?, Int32, String?) -> Void)
+    {
+        let current = self.coreController.status()
+        completion(true, current.running, current.pid, current.engine, current.lastExitCode, nil)
+    }
 }
 
 private final class ProxyHelperListenerDelegate: NSObject, NSXPCListenerDelegate {
-    private let service = ProxyHelperService()
+    fileprivate let service = ProxyHelperService()
 
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection newConnection: NSXPCConnection) -> Bool {
         newConnection.exportedInterface = NSXPCInterface(with: ProxyHelperProtocol.self)
@@ -521,8 +780,19 @@ private struct AirvaneProxyHelperMain {
         let listener = NSXPCListener(machServiceName: ProxyHelperConstants.machServiceName)
         listener.delegate = delegate
         listener.setConnectionCodeSigningRequirement(self.buildClientRequirement())
+
+        signal(SIGTERM, SIG_IGN)
+        let termSource = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .global(qos: .userInitiated))
+        termSource.setEventHandler {
+            delegate.service.coreController.stop(graceTimeoutMs: 1500)
+            exit(0)
+        }
+        termSource.resume()
+
         listener.resume()
-        dispatchMain()
+        withExtendedLifetime((delegate, listener, termSource)) {
+            dispatchMain()
+        }
     }
 
     private static func buildClientRequirement() -> String {

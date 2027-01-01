@@ -21,6 +21,13 @@ struct SystemProxyHelperHealthSnapshot: Equatable, Sendable {
     let rawMessage: String?
 }
 
+struct PrivilegedCoreStatus: Equatable, Sendable {
+    let running: Bool
+    let pid: Int32
+    let engine: String?
+    let lastExitCode: Int32
+}
+
 enum SystemProxyServiceError: LocalizedError {
     case invalidHost
     case invalidPort
@@ -171,6 +178,54 @@ struct SystemProxyService {
                 httpsPort: resolvedPorts.httpsPort,
                 socksPort: resolvedPorts.socksPort,
                 completion: completion)
+        }
+    }
+
+    func ensurePrivilegedHelperReady(installIfNeeded: Bool) async throws {
+        try await self.ensureHelperReadyForUse(installIfNeeded: installIfNeeded)
+    }
+
+    func startPrivilegedCore(
+        engine: CoreEngineKind,
+        configPath: String,
+        workingDirectory: String,
+        logPath: String,
+        memoryLimitBytes: Int64) async throws -> Int32
+    {
+        try await self.ensureHelperReadyForUse(installIfNeeded: true)
+        return try await self.invokeHelper { helper, completion in
+            helper.startPrivilegedCore(
+                engine: engine.rawValue,
+                configPath: configPath,
+                workingDirectory: workingDirectory,
+                logPath: logPath,
+                memoryLimitBytes: memoryLimitBytes)
+            { success, pid, message in
+                completion(Self.mapHelperResult(success: success, message: message, value: pid))
+            }
+        }
+    }
+
+    func stopPrivilegedCore(graceTimeoutMs: Int = 1500) async throws {
+        guard ProxyHelperInstaller.installedHelperIsCurrent() else { return }
+        try await self.invokeMutation { helper, completion in
+            helper.stopPrivilegedCore(graceTimeoutMs: graceTimeoutMs, completion: completion)
+        }
+    }
+
+    func getPrivilegedCoreStatus() async throws -> PrivilegedCoreStatus {
+        guard ProxyHelperInstaller.installedHelperIsCurrent() else {
+            return PrivilegedCoreStatus(running: false, pid: 0, engine: nil, lastExitCode: 0)
+        }
+        return try await self.invokeHelper { helper, completion in
+            helper.getPrivilegedCoreStatus { success, running, pid, engine, lastExitCode, message in
+                let status = PrivilegedCoreStatus(
+                    running: running,
+                    pid: pid,
+                    engine: engine,
+                    lastExitCode: lastExitCode)
+                completion(Self.mapHelperResult(success: success, message: message, value: status))
+            }
         }
     }
 
@@ -547,6 +602,31 @@ struct SystemProxyService {
             }
 
             helper.clearSystemProxy { _, _ in
+                connection.invalidate()
+                semaphore.signal()
+            }
+        }
+
+        _ = semaphore.wait(timeout: .now() + timeout)
+    }
+
+    func stopPrivilegedCoreBlocking(graceTimeoutMs: Int = 1000, timeout: TimeInterval = 1.5) {
+        guard ProxyHelperInstaller.installedHelperIsCurrent() else { return }
+        let semaphore = DispatchSemaphore(value: 0)
+
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
+            let connection = self.makeConnection()
+
+            guard let helper = connection.remoteObjectProxyWithErrorHandler({ _ in
+                connection.invalidate()
+                semaphore.signal()
+            }) as? ProxyHelperProtocol else {
+                connection.invalidate()
+                semaphore.signal()
+                return
+            }
+
+            helper.stopPrivilegedCore(graceTimeoutMs: graceTimeoutMs) { _, _ in
                 connection.invalidate()
                 semaphore.signal()
             }

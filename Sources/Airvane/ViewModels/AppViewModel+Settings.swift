@@ -81,8 +81,12 @@ extension AppViewModel {
     }
 
     func applyProxyPorts(autoSaved: Bool = false) async {
+        let supportedFields = self.proxyPortFields.filter {
+            self.coreCapabilities.supportsPatchingConfigKey($0.key)
+        }
+        guard !supportedFields.isEmpty else { return }
         guard let body = self.validatedPortPatchBody(
-            fields: self.proxyPortFields,
+            fields: supportedFields,
             errorMessageKey: "app.settings.error.port_range",
             skipEmptyValues: false)
         else { return }
@@ -236,6 +240,7 @@ extension AppViewModel {
             return nil
         }
 
+        let capabilities = self.coreCapabilities
         let resolvedPortFields = [
             SettingsPortField(key: "port", value: overlay.port.trimmedNonEmpty ?? fallback?.port.trimmed ?? ""),
             SettingsPortField(
@@ -250,7 +255,7 @@ extension AppViewModel {
             SettingsPortField(
                 key: "tproxy-port",
                 value: overlay.tproxyPort.trimmedNonEmpty ?? fallback?.tproxyPort.trimmed ?? ""),
-        ]
+        ].filter { capabilities.supportsPatchingConfigKey($0.key) }
         guard let portBody = validatedPortPatchBody(
             fields: resolvedPortFields,
             errorMessageKey: "app.settings.error.overlay_port_range",
@@ -272,7 +277,7 @@ extension AppViewModel {
         for (key, value) in portBody {
             body[key] = value
         }
-        return body
+        return body.filter { capabilities.supportsPatchingConfigKey($0.key) }
     }
 
     @discardableResult

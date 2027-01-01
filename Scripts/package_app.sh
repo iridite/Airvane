@@ -24,6 +24,10 @@ cd "$ROOT"
 BUILD_ARGS=(-c release)
 if ! xcrun --find actool >/dev/null 2>&1; then
   BUILD_ARGS+=(--build-system native)
+  # ponytail: CLT-only macOS 27 SDK lacks SwiftUIMacros; fall back to bundled 26.5 SDK when available.
+  if [ -z "${SDKROOT:-}" ] && [ -d "/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk" ]; then
+    export SDKROOT="/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk"
+  fi
 fi
 if [ "$RELEASE_OPTIMIZE_FOR_SIZE" = "1" ]; then
   BUILD_ARGS+=(-Xswiftc -Osize)

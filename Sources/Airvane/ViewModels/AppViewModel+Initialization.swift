@@ -142,18 +142,23 @@ extension AppViewModel {
     }
 
     func hasInstalledManagedMihomoCore() -> Bool {
-        FileManager.default.fileExists(atPath: workingDirectoryManager.managedMihomoBinaryURL.path)
+        FileManager.default.fileExists(
+            atPath: workingDirectoryManager.managedCoreBinaryURL(for: self.coreEngine).path)
     }
 
     func shouldDeferAutoStartForMissingManagedCore() -> Bool {
-        !bundlesMihomoCore && !self.hasInstalledManagedMihomoCore()
+        let bundlesSelectedCore = self.coreEngine == .mihomo && self.bundlesMihomoCore
+        return !bundlesSelectedCore && !self.hasInstalledManagedMihomoCore()
     }
 
     func coreErrorMessage(_ error: Error) -> String {
         if let binaryResolutionError = error as? MihomoBinaryResolutionError {
             switch binaryResolutionError {
-            case let .binaryNotFound(expectedDirectory):
-                return tr("app.core.error.binary_not_found", expectedDirectory)
+            case let .binaryNotFound(expectedBinaryName, expectedDirectory):
+                if expectedBinaryName == CoreEngineKind.mihomo.capabilities.binaryName {
+                    return tr("app.core.error.binary_not_found", expectedDirectory)
+                }
+                return binaryResolutionError.localizedDescription
             }
         }
 

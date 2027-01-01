@@ -19,7 +19,10 @@ struct AppDependencies {
         AppViewModel.migrateLegacyPreferencesIfNeeded()
         let workingDirectoryManager = WorkingDirectoryManager()
         workingDirectoryManager.migrateFromLegacyDirectoryIfNeeded()
-        let processManager = MihomoProcessManager(workingDirectoryManager: workingDirectoryManager)
+        let systemProxyService = SystemProxyService()
+        let processManager = MihomoProcessManager(
+            workingDirectoryManager: workingDirectoryManager,
+            systemProxyService: systemProxyService)
         let configManager = ConfigDirectoryManager(workingDirectoryManager: workingDirectoryManager)
         let configService = ConfigService(
             configManager: configManager,
@@ -40,7 +43,7 @@ struct AppDependencies {
         return AppDependencies(
             processManager: processManager,
             configService: configService,
-            systemProxyService: SystemProxyService(),
+            systemProxyService: systemProxyService,
             tunPermissionService: TunPermissionService(),
             launchAtLoginService: AppLaunchService(),
             workingDirectoryManager: workingDirectoryManager,

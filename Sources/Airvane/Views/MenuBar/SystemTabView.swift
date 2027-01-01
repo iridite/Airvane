@@ -120,7 +120,12 @@ struct SystemTabView: TranslatingView {
         }
     }
 
-    func settingsPortFieldRow(_ title: String, symbol: String, text: Binding<String>) -> some View {
+    func settingsPortFieldRow(
+        _ title: String,
+        symbol: String,
+        text: Binding<String>,
+        isDisabled: Bool = false) -> some View
+    {
         HStack(spacing: T.space8) {
             self.settingsRowLabel(symbol: symbol, title: title)
                 .layoutPriority(1)
@@ -133,10 +138,14 @@ struct SystemTabView: TranslatingView {
                 .foregroundStyle(nativePrimaryLabel)
                 .multilineTextAlignment(.trailing)
                 .frame(width: self.settingsPortFieldWidth, alignment: .trailing)
+                .disabled(isDisabled)
+                .opacity(isDisabled ? 0.55 : 1)
                 .onChange(of: text.wrappedValue) { _ in
+                    guard !isDisabled else { return }
                     self.appViewModel.scheduleProxyPortsAutoSaveIfNeeded()
                 }
                 .onSubmit {
+                    guard !isDisabled else { return }
                     Task { await self.appViewModel.applyProxyPorts(autoSaved: true) }
                 }
         }
@@ -271,7 +280,9 @@ struct SystemTabView: TranslatingView {
     }
 
     var geoUpdateActionEnabled: Bool {
-        self.maintenanceActionEnabled && !self.appViewModel.isGeoUpdateInFlight
+        self.maintenanceActionEnabled
+            && self.appViewModel.coreCapabilities.supportsGeoUpgrade
+            && !self.appViewModel.isGeoUpdateInFlight
     }
 
     var geoUpdateFeedbackSymbol: String? {
@@ -323,12 +334,13 @@ struct SystemTabView: TranslatingView {
 
     var body: some View {
         let isRemote = self.appViewModel.isRemoteTarget
-        let proxyPortFields: [(titleKey: String, symbol: String, text: Binding<String>)] = [
-            ("ui.settings.port.port", "network", $appViewModel.settingsPort),
-            ("ui.settings.port.socks", "wave.3.right", self.$appViewModel.settingsSocksPort),
-            ("ui.settings.port.mixed", "arrow.triangle.merge", self.$appViewModel.settingsMixedPort),
-            ("ui.settings.port.redir", "arrowshape.turn.up.right", self.$appViewModel.settingsRedirPort),
-            ("ui.settings.port.tproxy", "shield.lefthalf.filled", self.$appViewModel.settingsTProxyPort),
+        let capabilities = self.appViewModel.coreCapabilities
+        let proxyPortFields: [(configKey: String, titleKey: String, symbol: String, text: Binding<String>)] = [
+            ("port", "ui.settings.port.port", "network", $appViewModel.settingsPort),
+            ("socks-port", "ui.settings.port.socks", "wave.3.right", self.$appViewModel.settingsSocksPort),
+            ("mixed-port", "ui.settings.port.mixed", "arrow.triangle.merge", self.$appViewModel.settingsMixedPort),
+            ("redir-port", "ui.settings.port.redir", "arrowshape.turn.up.right", self.$appViewModel.settingsRedirPort),
+            ("tproxy-port", "ui.settings.port.tproxy", "shield.lefthalf.filled", self.$appViewModel.settingsTProxyPort),
         ]
         let localOnlyItems: [(id: String, title: String, symbol: String, isOn: Binding<Bool>)] = [
             (
@@ -537,14 +549,28 @@ struct SystemTabView: TranslatingView {
                         isOn: item.isOn,
                         isDisabled: self.appViewModel.isCoreSettingSyncing)
                 }
-                self.settingsSelectionRow(.init(
-                    title: self.tr("ui.settings.core_channel"),
-                    symbol: "arrow.triangle.branch",
-                    valueText: self.coreUpgradeChannelLabel(self.appViewModel.coreUpgradeChannel),
-                    options: CoreUpgradeChannel.allCases,
-                    optionTitle: self.coreUpgradeChannelLabel,
-                    isSelected: { self.appViewModel.coreUpgradeChannel == $0 },
-                    onSelect: { self.appViewModel.coreUpgradeChannel = $0 }))
+                if !isRemote {
+                    self.settingsSelectionRow(.init(
+                        title: self.tr("ui.settings.core_engine"),
+                        symbol: "cpu",
+                        valueText: self.appViewModel.coreEngine.displayName,
+                        options: CoreEngineKind.allCases,
+                        optionTitle: \.displayName,
+                        isSelected: { self.appViewModel.coreEngine == $0 },
+                        onSelect: { selected in
+                            Task { await self.appViewModel.switchCoreEngine(to: selected) }
+                        }))
+                }
+                if capabilities.supportsCoreUpgrade {
+                    self.settingsSelectionRow(.init(
+                        title: self.tr("ui.settings.core_channel"),
+                        symbol: "arrow.triangle.branch",
+                        valueText: self.coreUpgradeChannelLabel(self.appViewModel.coreUpgradeChannel),
+                        options: CoreUpgradeChannel.allCases,
+                        optionTitle: self.coreUpgradeChannelLabel,
+                        isSelected: { self.appViewModel.coreUpgradeChannel == $0 },
+                        onSelect: { self.appViewModel.coreUpgradeChannel = $0 }))
+                }
             }
 
             VStack(spacing: 0) {
@@ -557,7 +583,8 @@ struct SystemTabView: TranslatingView {
                         self.settingsPortFieldRow(
                             self.tr(item.titleKey),
                             symbol: item.symbol,
-                            text: item.text)
+                            text: item.text,
+                            isDisabled: !capabilities.supportsPatchingConfigKey(item.configKey))
                     }
                 }
                 .menuRowPadding(vertical: T.space4)
@@ -613,8 +640,10 @@ struct SystemTabView: TranslatingView {
                         .controlSize(.small)
                     }
 
-                    let showDebugGC = self.appViewModel.logLevel.caseInsensitiveCompare("debug") == .orderedSame
-                    let showUpgradeUI = self.appViewModel.hasConfiguredExternalUI
+                    let showDebugGC = capabilities.supportsDebugGC
+                        && self.appViewModel.logLevel.caseInsensitiveCompare("debug") == .orderedSame
+                    let showUpgradeUI = capabilities.supportsExternalUIUpgrade
+                        && self.appViewModel.hasConfiguredExternalUI
                     if showDebugGC || showUpgradeUI {
                         HStack(spacing: T.space6) {
                             if showDebugGC {

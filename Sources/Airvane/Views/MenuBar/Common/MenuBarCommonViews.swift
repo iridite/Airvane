@@ -135,6 +135,7 @@ extension MenuBarRootView {
 
     var isFooterCoreUpgradeEnabled: Bool {
         SystemTabViewModel.maintenanceActionEnabled(session: self.appViewModel)
+            && self.appViewModel.coreCapabilities.supportsCoreUpgrade
             && !self.appViewModel.isCoreUpgradeInFlight
     }
 
