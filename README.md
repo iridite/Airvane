@@ -4,14 +4,14 @@
 
 # Airvane
 
-原生 macOS 菜单栏 `mihomo` 代理客户端，基于 `SwiftUI + AppKit`。  
-轻量顺滑，支持 **Mihomo Release / Alpha**、**macOS 26 Liquid Glass**、故障自动断连、内存守护与远程主机管理。
+原生 macOS 菜单栏 `mihomo` / `Concord` 代理客户端，基于 `SwiftUI + AppKit`。  
+轻量顺滑，支持 **Mihomo（Release / Alpha）与 Concord（Rust）双核切换**、**macOS 26 Liquid Glass**、故障自动断连、内存守护与远程主机管理。
 
 <p>
   <img alt="Platform" src="https://img.shields.io/badge/macOS-13%2B-111111?style=flat-square&logo=apple" />
   <img alt="Swift" src="https://img.shields.io/badge/Swift-6.2-F05138?style=flat-square&logo=swift" />
   <img alt="Build" src="https://img.shields.io/badge/Build-SwiftPM-0A84FF?style=flat-square" />
-  <img alt="Core" src="https://img.shields.io/badge/Core-mihomo%20%7C%20Alpha-6366F1?style=flat-square" />
+  <img alt="Core" src="https://img.shields.io/badge/Core-mihomo%20%7C%20Concord-6366F1?style=flat-square" />
   <img alt="i18n" src="https://img.shields.io/badge/i18n-zh--Hans%20%7C%20en-34C759?style=flat-square" />
   <a href="https://github.com/iridite/Airvane/releases" target="_blank" rel="noopener noreferrer">
     <img alt="Version" src="https://img.shields.io/github/v/release/iridite/Airvane?style=flat-square&logo=github" />
@@ -59,6 +59,10 @@
 - 🚀 **Mihomo Release / Alpha 深度适配**：
   - 支持切换 `Release` / `Alpha` 内核更新通道，升级与重载配置后自动恢复 TUN、模式与端口设置
   - 完整兼容 `alpha-*` 版本号与 `mips` TUN 协议栈、`smart` / `load-balance` 代理组，集成远程 `POST /restart`、`POST /upgrade/ui` 与 `PUT /debug/gc`
+- 🦀 **Concord Rust 内核可选支持（`ProxyHelper` v3 托管 TUN）**：
+  - 默认保留 `Mihomo` 零回归，同时支持在「系统」页一键切换至 Rust 内核 `Concord`（更低内存占用与更高并发吞吐）
+  - 通过升级后的 `com.airvane.helper` v3 守护进程以 root 权限直接托管启动（无需 setuid），内置路径白名单、属主与防篡改校验，原生兼容 TUN 模式
+  - 按内核能力自动适配运行时配置合成、`PATCH /configs` 字段过滤、测速超时下限与 `--memory-limit` 内存上限
 - 🔌 **切点与故障自动断连**：手动切换节点/模式，或 `fallback` / `url-test` / `smart` 发生故障切换时，自动清理残留长连接（跳过 `DIRECT`/`REJECT` 与健康延迟波动）
 - 🛡️ **稳定性守护**：内核内存守护（`debug` 模式下优先触发 Go GC，超限自动阶梯重启 + 熔断保护）、内核崩溃退避自启、`lsof` 端口冲突诊断、非阻塞异步告警窗口
 - 🧭 **高效交互**：状态栏右键快捷菜单、面板快捷键（`Esc` / `⌘1~⌘5` / `⌘F`）、多屏点击跟随、连接/日志暂停刷新与全历史日志检索、本机出口 IP 与 AI 地区可用性检测
@@ -90,10 +94,10 @@
 | **Rules** | 规则统计、类型/策略筛选、按策略分组、Rule Provider 刷新 |
 | **Connections** | 实时连接监控、关键词检索、暂停刷新、单条/全量断连 |
 | **Logs** | 来源/级别过滤、内核日志等级切换、暂停刷新、全历史关键词检索 |
-| **System** | 自动断连、内存守护、内核升级通道（Release/Alpha）、端口与核心参数、出口与 AI 地区检测 |
+| **System** | 内核引擎切换（Mihomo / Concord）、自动断连、内存守护、内核升级通道（Release/Alpha）、端口与核心参数、出口与 AI 地区检测 |
 
 📁 运行时数据目录：`~/Library/Application Support/airvane`  
-🧩 内核二进制位置：`~/Library/Application Support/airvane/core/mihomo`
+🧩 内核二进制位置：`~/Library/Application Support/airvane/core/mihomo`（可选 Rust 内核：`~/Library/Application Support/airvane/core/concord`，TUN 托管副本位于 `/Library/Application Support/Airvane/core/concord`）
 
 ## 🛠️ 本地开发与构建
 
@@ -107,5 +111,5 @@ make dist WITH_CORE=1      # 产出 Airvane.app + .dmg + .sha256
 ## 🙏 致谢
 
 - 基于 [Sitoi/ClashBar](https://github.com/Sitoi/ClashBar) 二次开发与持续演进，感谢原作者的架构设计。
-- 感谢 [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) 提供强大的代理内核。
+- 感谢 [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) 与 [concord-net/concord](https://github.com/concord-net/concord) 提供强大的代理内核。
 - 感谢社区各开源分支在性能优化、macOS 26 适配与稳定性实践上的启发。

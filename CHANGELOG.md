@@ -1,3 +1,23 @@
+## Unreleased
+
+![macOS](https://img.shields.io/badge/macOS-Supported-000000?style=flat-square&logo=apple) ![Core](https://img.shields.io/badge/Core-Mihomo_%7C_Concord-6366f1?style=flat-square)
+
+> 新增 Rust 代理内核 **Concord** 可选支持与 **`ProxyHelper` v3 特权核心托管守护**，默认继续保留 `Mihomo` 零回归；在「系统」页即可按需切换内核，并在无 setuid 位的前提下原生支持 Concord 的 TUN 虚拟网卡模式。
+
+### 📝 更新日志 (Changelog)
+
+**✨ 新增功能 (New Features)**
+
+- ![Feature](https://img.shields.io/badge/Feature-10B981?style=flat-square) **Concord Rust 内核支持与双核切换**：新增 `CoreEngineProfile` 多内核能力描述与「系统」页核心引擎选择器（`Mihomo` / `Concord`，中英文本地化），支持加载 `~/Library/Application Support/airvane/core/concord` 并完整复用代理组、规则、连接、日志与实时流面板。
+- ![Feature](https://img.shields.io/badge/Feature-10B981?style=flat-square) **`ProxyHelper` v3 特权内核托管守护**：扩展 `com.airvane.helper` 协议至 v3，新增 `startPrivilegedCore` / `stopPrivilegedCore` / `getPrivilegedCoreStatus`；通过系统 LaunchDaemon 以 root 权限托管运行 `/Library/Application Support/Airvane/core/concord`（规避 Concord 禁止 setuid 的安全限制），并对二进制与路径执行严格白名单、属主 `root:wheel`、不可写、无符号链接与无 setuid 校验。
+
+**🚀 优化改进 (Improvements)**
+
+- ![Optimize](https://img.shields.io/badge/Optimize-3B82F6?style=flat-square) **按内核能力差异化适配运行链路**：自动处理 Concord 的 `-t -c` 校验、缺失 `external-controller` 时合成临时运行配置、`PATCH /configs` 字段能力过滤、组测速 180s 超时下限、`--memory-limit` 内存上限透传，以及 `501` 运维接口的优雅降级。
+- ![Optimize](https://img.shields.io/badge/Optimize-3B82F6?style=flat-square) **纯 CommandLineTools 构建兼容**：`Scripts/package_app.sh` 新增 macOS 26.5 SDK 自动回退逻辑，修复无完整 Xcode 环境下的本地打包失败。
+
+---
+
 ## v0.4.0
 
 ![macOS](https://img.shields.io/badge/macOS-Supported-000000?style=flat-square&logo=apple) ![Version](https://img.shields.io/badge/Release-v0.4.0-10B981?style=flat-square) ![Core](https://img.shields.io/badge/Core-Mihomo_Alpha-6366f1?style=flat-square)
