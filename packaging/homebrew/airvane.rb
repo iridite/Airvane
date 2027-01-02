@@ -4,7 +4,7 @@ cask "airvane" do
   has_core = File.exist?(File.expand_path("~/Library/Application Support/airvane/core/mihomo"))
   core_suffix = has_core ? "-no-core" : ""
 
-  version "0.4.0"
+  version "0.5.0"
 
   on_arm do
     sha256 has_core ? "REPLACE_ARM_NO_CORE_SHA256" \
@@ -17,7 +17,7 @@ cask "airvane" do
 
   url "https://github.com/iridite/Airvane/releases/download/v#{version}/Airvane-#{version}-#{arch}#{core_suffix}.dmg"
   name "Airvane"
-  desc "Native macOS menu bar mihomo client with Liquid Glass and Alpha core support"
+  desc "Native macOS menu bar Mihomo / Concord proxy client with Liquid Glass"
   homepage "https://github.com/iridite/Airvane"
 
   livecheck do
@@ -37,9 +37,10 @@ cask "airvane" do
     system_command "/bin/launchctl", args: ["bootout", "system/com.airvane.helper"],
                    sudo: true, must_succeed: false
     system_command "/bin/rm",
-                   args: ["-f", "/Library/LaunchDaemons/com.airvane.helper.plist",
+                   args: ["-rf", "/Library/LaunchDaemons/com.airvane.helper.plist",
                           "/Library/PrivilegedHelperTools/com.airvane.helper",
-                          "/Library/PrivilegedHelperTools/com.airvane.helper.version"],
+                          "/Library/PrivilegedHelperTools/com.airvane.helper.version",
+                          "/Library/Application Support/Airvane/core"],
                    sudo: true, must_succeed: false
   end
 

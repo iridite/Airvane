@@ -1,6 +1,6 @@
-## Unreleased
+## v0.5.0
 
-![macOS](https://img.shields.io/badge/macOS-Supported-000000?style=flat-square&logo=apple) ![Core](https://img.shields.io/badge/Core-Mihomo_%7C_Concord-6366f1?style=flat-square)
+![macOS](https://img.shields.io/badge/macOS-Supported-000000?style=flat-square&logo=apple) ![Version](https://img.shields.io/badge/Release-v0.5.0-10B981?style=flat-square) ![Core](https://img.shields.io/badge/Core-Mihomo_%7C_Concord-6366f1?style=flat-square)
 
 > 新增 Rust 代理内核 **Concord** 可选支持与 **`ProxyHelper` v3 特权核心托管守护**，默认继续保留 `Mihomo` 零回归；在「系统」页即可按需切换内核，并在无 setuid 位的前提下原生支持 Concord 的 TUN 虚拟网卡模式。
 
